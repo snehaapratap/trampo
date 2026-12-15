@@ -321,7 +321,9 @@ def control_why(ws, data, cmd, path):
                 'proposals/<file>.md`, after an approver said yes to that proposal by name')
     why = ask(ws, data, 'control file', label, cmd or '', subject=subject_of_active(ws, data), path=rel or label)
     return why and (f'{label} is a control file (it decides what the assistant may do). It changes on an approver\'s yes naming '
-                    f'{label}{FOLDER_HINT if label.endswith("/") else ""}, and its commit carries "Approved-by: <approver> <reference>", checked at push.\n{why}')
+                    f'{label}{FOLDER_HINT if label.endswith("/") else ""}, and its commit carries "Approved-by: <approver> <reference>", checked at push. '
+                    f'When you ask, show the line "{approval.shortest_yes(label)}" by itself: an explanation on that line with a refusal '
+                    f'or condition word in it reads as a no (`approval.py check` tells you how a line reads).\n{why}')
 
 
 TEAM_COPY = 'team copy'
