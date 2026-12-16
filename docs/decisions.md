@@ -1808,5 +1808,9 @@ hooks. What it met, and why each change is the smallest one that removes it:
   is installed; it is not made a requirement of lite, so a machine without it still sets up.
 - **Runtimes without hooks.** The README already says they get none of the hooks. The seeded `AGENTS.md` now says what
   to do by hand and where the core is, since an agent there had to search the disk for it.
+- **Stop hook and script prose.** A session edited a worker brief with an inline Python script; the new text named
+  the report the worker would write, and the stop hook then held every stop on that report as the session's own. When
+  it says who wrote a file, the hook now counts a script only where the path is a whole quoted string. The gates keep
+  reading every mention: there a false hold is the safe side, and a script can build a path no reader sees anyway.
 - **Readiness and runtime trust.** `docs/agents.md` lists the one-time trust steps; readiness did not check them, so a
   run reported ready and stopped at its first dispatch. It is now a capability row.

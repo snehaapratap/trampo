@@ -16,6 +16,7 @@ was built from. Unless an entry says more, upgrading means setting `core_version
 
 ### Fixed
 - Pi: the stop gate no longer runs after a turn the model provider ended with an error or an abort. It used to send the same request back to the failing provider and leave the person to type something to restart the session.
+- The stop hook no longer counts a file as written by the session when an inline script only mentions its path in the text it writes elsewhere. In a script, a path counts when it stands as a whole string of its own, such as `Path('notes/report.md')`. The gates still read every mention.
 - Lite setup seeds `modes/adhoc.md` when the ad-hoc mode is installed. The session skill sends every non-card piece of work there, and the first ad-hoc session after a lite setup read a missing file.
 
 ## [0.7.2] - 2026-12-15

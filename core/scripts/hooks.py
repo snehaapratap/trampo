@@ -1216,7 +1216,7 @@ def scripted(ws, transcript, session):
     if cmds:
         ok, ahead = common.git(ws, 'diff', '--name-only', '-z', f'{common.team_ref(ws)}...HEAD')
         for rel in dict.fromkeys(changed(ws) + (ahead.split('\0') if ok else [])):
-            if rel and rel not in out and not HOOK_APPENDED.match(rel) and any(shellread.shell_write(c, [rel]) for c in cmds):
+            if rel and rel not in out and not HOOK_APPENDED.match(rel) and any(shellread.shell_write(c, [rel], by_target=True) for c in cmds):
                 out[rel] = 'written by a shell command'
     return out
 
