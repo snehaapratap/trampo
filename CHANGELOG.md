@@ -6,6 +6,9 @@ was built from. Unless an entry says more, upgrading means setting `core_version
 
 ## [Unreleased]
 
+### Added
+- `scripts/test.py` runs every suite in parallel, one process per test class, and prints the slowest; the full run takes minutes instead of about 40 on an 8-core machine. `discover` still works as before.
+
 ## [0.7.2] - 2026-12-15
 
 ### Added
