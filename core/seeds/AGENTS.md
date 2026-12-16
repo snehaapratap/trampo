@@ -105,7 +105,8 @@ refusal says, or put it in "Needs you".
 ### A runtime without the hooks
 
 The hooks run in Claude Code (the `trampo-core` plugin) and in Pi (the trampo package). In any other runtime nothing
-reminds, refuses or holds a turn, so do their work by hand. The scripts are in `<core>/scripts`.
+reminds, refuses or holds a turn, so do their work by hand. The scripts are in `<core>/scripts`, the core as
+installed on the machine that ran setup; on another machine, use the folder of its own installed `trampo-core`.
 
 - Before the first answer: `python3 -B <core>/scripts/event.py open --ws . --kind <kind> --subject <slug>`. A
   follow-up on a subject closed minutes ago resumes that subject's record instead of starting a second one.

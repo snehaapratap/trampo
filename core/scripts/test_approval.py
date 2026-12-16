@@ -908,9 +908,6 @@ class Tripwire(Case):
             self.assertIsNone(hooks.main(['gate']))
 
 
-if __name__ == '__main__':
-    unittest.main()
-
 
 class CheckCommand(unittest.TestCase):
     """approval.py check: how the gate reads a line before a person is asked to type it."""
@@ -934,3 +931,6 @@ class CheckCommand(unittest.TestCase):
             with self.subTest(key):
                 self.assertEqual(approval.verdict(approval.shortest_yes(key), key), 'yes')
 
+
+if __name__ == '__main__':
+    unittest.main()

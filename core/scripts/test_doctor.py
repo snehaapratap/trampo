@@ -227,9 +227,6 @@ class TimeZone(Case):
         self.assertEqual(self.zone('Europe/Paris'), [])
 
 
-if __name__ == '__main__':
-    unittest.main()
-
 
 class Unshared(Case):
     """A git workspace whose team branch never reached origin: the doctor says so, and names control-file commits the
@@ -276,3 +273,6 @@ class StalePaths(Case):
     def test_a_workspace_with_no_full_paths_is_clean(self):
         self.assertEqual(doctor.check_stale_paths(self.ws, doctor.walk(self.ws)[0], home=self.tmp.name), [])
 
+
+if __name__ == '__main__':
+    unittest.main()
