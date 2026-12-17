@@ -973,7 +973,7 @@ class Tripwire(Case):
 
 
 class NumberedYes(Case):
-    ASK = ('**Needs you:**\n1. Set core_version to 0.9.2 in workspace.yaml: yes applies it, no keeps 0.9.1.\n'
+    ASK = ('**Needs you:**\n1. Change `workspace.yaml`: set core_version to 0.9.2. Yes applies it, no keeps 0.9.1.\n'
            '2. Merge the docs change.')
 
     def write(self, *said):
@@ -991,14 +991,14 @@ class NumberedYes(Case):
         self.assertIsNotNone(self.write(('agent-said', self.ASK), ('human', '1. no 2. yes')))
 
     def test_a_bare_yes_never_counts_and_a_numbered_one_does_for_one_item(self):
-        one = '**Needs you:**\n1. Turn replay on in workspace.yaml: yes lets a second agent verify flows, no keeps them drafts.'
+        one = '**Needs you:**\n1. Change `workspace.yaml`: turn replay on. Yes lets a second agent verify flows, no keeps them drafts.'
         self.assertIsNotNone(self.write(('agent-said', one), ('human', 'Approved')))
         self.assertIsNone(self.write(('agent-said', one), ('human', '1. Approved')))
         self.assertIsNotNone(self.write(('agent-said', self.ASK), ('human', 'yes')))
 
     def test_a_yes_to_another_item_or_an_item_naming_two_control_files_does_not_count(self):
         self.assertIsNotNone(self.write(('agent-said', self.ASK), ('human', '2. Yes')))
-        both = '**Needs you:**\n1. Add Sam to workspace.yaml and constitution.md: yes adds them, no keeps one approver.'
+        both = '**Needs you:**\n1. Change `workspace.yaml`: add Sam, as constitution.md does. Yes adds them, no keeps one approver.'
         self.assertIn('Approved workspace.yaml', self.write(('agent-said', both), ('human', '1. Yes')))
 
     def test_a_condition_a_refusal_or_a_question_is_not_a_yes(self):
@@ -1032,7 +1032,7 @@ class NumberedYes(Case):
     def test_a_sub_bullet_or_a_list_not_starting_at_one_asks_nothing(self):
         nested = '**Needs you:**\n1. Merge the docs change\n   - it leaves workspace.yaml alone\n2. Rename the card'
         self.assertIsNone(self.read(nested, '2. yes'))
-        shifted = '**Needs you:**\n2. Bump core_version in workspace.yaml: yes bumps it, no keeps it.\n3. Merge docs'
+        shifted = '**Needs you:**\n2. Change `workspace.yaml`: bump core_version. Yes bumps it, no keeps it.\n3. Merge docs'
         self.assertIsNone(self.read(shifted, '1. yes'))
         self.assertIsNone(self.read(shifted, '2. yes'))
 
@@ -1060,12 +1060,12 @@ class NumberedYes(Case):
             self.assertIsNone(self.read(f'**Needs you:**\n1. {item}', '1. yes'), item)
 
     def test_an_item_naming_two_skills_opens_neither(self):
-        item = '**Needs you:**\n1. Add skills/notes and skills/deploy-prod: yes adds both, no adds neither.'
+        item = '**Needs you:**\n1. Change `skills/notes`: add it beside skills/deploy-prod. Yes adds both, no adds neither.'
         for key in ('skills/notes', 'skills/deploy-prod'):
             self.assertIsNone(approval.numbered({'text': '1. yes', 'asked': item}, key)[0], key)
 
     def test_a_number_printed_again_ends_the_list(self):
-        twice = '**Needs you:**\n1. Merge the docs change: yes merges it.\n\n1. Bump core_version in workspace.yaml: yes bumps it.'
+        twice = '**Needs you:**\n1. Merge the docs change: yes merges it.\n\n1. Change `workspace.yaml`: bump core_version. Yes bumps it.'
         self.assertIsNone(self.read(twice, '1. yes'))
 
     def test_a_reply_is_read_against_the_message_it_answers_not_the_last_one_in_the_file(self):
@@ -1080,12 +1080,12 @@ class NumberedYes(Case):
         self.assertIsNotNone(self.write(other, asked, late))
 
     def test_only_a_tight_list_numbered_from_one_is_read(self):
-        gap = '**Needs you:**\n1. Merge the docs change\n3. Bump core_version in workspace.yaml: yes bumps it.\n4. Rename the card'
+        gap = '**Needs you:**\n1. Merge the docs change\n3. Change `workspace.yaml`: bump core_version. Yes bumps it.\n4. Rename the card'
         self.assertIsNone(self.read(gap, '3. yes'))
-        loose = ('**Needs you:**\n1. Set core_version to 0.9.2 in workspace.yaml: yes applies it.\n\n   Why: the plugin is at 0.9.2.'
+        loose = ('**Needs you:**\n1. Change `workspace.yaml`: set core_version to 0.9.2. Yes applies it.\n\n   Why: the plugin is at 0.9.2.'
                  '\n\n2. Merge the docs change: yes merges it.')
         self.assertIsNone(self.read(loose, '1. yes'))
-        bulleted = '**Needs you:**\n1. Bump core_version in workspace.yaml: yes bumps it.\n- Also: should the release go out today?'
+        bulleted = '**Needs you:**\n1. Change `workspace.yaml`: bump core_version. Yes bumps it.\n- Also: should the release go out today?'
         self.assertIsNone(self.read(bulleted, '1. yes'))
         self.assertIsNone(self.read(self.ASK + '\n\nThen:\n1. a later numbered line', '1. yes'))
 
@@ -1096,7 +1096,7 @@ class NumberedYes(Case):
             self.assertIsNone(self.read(f'**Needs you:**\n1. {item}', '1. yes'), item)
 
     def test_a_numbered_yes_counts_only_while_it_is_the_last_thing_the_person_typed(self):
-        again = '**Needs you:**\n1. Set core_version to 0.9.3 in workspace.yaml: yes applies it, no keeps 0.9.2.'
+        again = '**Needs you:**\n1. Change `workspace.yaml`: set core_version to 0.9.3. Yes applies it, no keeps 0.9.2.'
         for later in ('No, stop', 'hmm, let me think'):
             self.assertIsNotNone(self.write(('agent-said', self.ASK), ('human', '1. Yes'), ('agent-said', again), ('human', later)), later)
 
@@ -1122,8 +1122,7 @@ class NumberedYes(Case):
     def test_an_item_that_names_the_file_but_does_not_change_it_asks_nothing(self):
         for item in ('Update the card to say workspace.yaml stays at 0.9.1', 'Add a note that workspace.yaml is fine'):
             self.assertIsNone(self.read(f'**Needs you:**\n1. {item}', '1. yes'), item)
-        for item in ('Add Sam in workspace.yaml', 'Turn replay on in workspace.yaml', 'Edit workspace.yaml to pin 0.9.2'):
-            self.assertEqual(self.read(f'**Needs you:**\n1. {item}: yes does it, no leaves it.', '1. yes'), 'yes', item)
+        self.assertEqual(self.read('**Needs you:**\n1. Change `workspace.yaml`: pin 0.9.2. Yes pins it.', '1. yes'), 'yes')
 
     def test_an_item_answered_twice_in_one_reply_is_a_no(self):
         self.assertEqual(self.read(self.ASK, '1. no 1. yes'), 'no')
@@ -1143,16 +1142,16 @@ class NumberedYes(Case):
         queued = line('q1', 'a1', 'attachment', attachment={'type': 'queued_command', 'prompt': 'x'})
         self.assertIsNotNone(self.write(rows[0], queued, line('h2', 'q1', 'user', origin={'kind': 'human'}, message={'content': '1. Yes'})))
 
-    def test_the_file_after_to_or_of_is_a_topic_not_the_change(self):
+    def test_free_text_naming_the_file_asks_nothing_however_it_is_worded(self):
         for item in ('Drop the reference to workspace.yaml', 'Add a link to workspace.yaml', 'Write a summary of workspace.yaml',
                      'Add Sam to workspace.yaml'):
             self.assertIsNone(self.read(f'**Needs you:**\n1. {item}: yes does it.', '1. yes'), item)
 
     def test_a_number_on_the_header_line_rules_the_ask_out(self):
-        self.assertIsNone(self.read('**Needs you:** 1. Merge the docs change\n1. Bump core_version in workspace.yaml: yes bumps it.', '1. yes'))
+        self.assertIsNone(self.read('**Needs you:** 1. Merge the docs change\n1. Change `workspace.yaml`: bump core_version. Yes bumps it.', '1. yes'))
 
     def test_another_file_whose_name_starts_with_the_control_files_is_not_it(self):
-        self.assertIsNone(self.read('**Needs you:**\n1. Rename workspace.yaml.bak: yes tidies the folder.', '1. yes'))
+        self.assertIsNone(self.read('**Needs you:**\n1. Change `workspace.yaml.bak`: rename it. Yes tidies the folder.', '1. yes'))
 
     def test_detail_blocks_with_numbered_steps_may_follow_a_labelled_heading(self):
         shaped = self.ASK + '\n\n**Detail**\nSteps:\n1. fetch\n2. bump'
@@ -1174,6 +1173,43 @@ class NumberedYes(Case):
 
     def test_a_later_no_naming_the_file_decides_over_the_numbered_yes(self):
         self.assertIn('is a no', self.write(('agent-said', self.ASK), ('human', '1. Yes'), ('human', 'hold workspace.yaml')))
+
+
+    def test_only_an_item_opening_change_and_the_file_in_backticks_asks_for_it(self):
+        for item in ('Change workspace.yaml: pin 0.9.2.', 'Update the card to note the change in workspace.yaml',
+                     'Remove workspace.yaml from the README file list', 'Please Change `workspace.yaml`: pin 0.9.2.'):
+            self.assertIsNone(self.read(f'**Needs you:**\n1. {item}', '1. yes'), item)
+        slots = '**Needs you:**\n1. Change `slots/tracker.yaml`: point it at the new board. Yes repoints it.'
+        self.assertEqual(approval.numbered({'text': '1. yes', 'asked': slots}, 'slots/')[0], 'yes')
+        bare = '**Needs you:**\n1. Change `findings`: record the review. Yes records it.'
+        self.assertIsNone(approval.numbered({'text': '1. yes', 'asked': bare}, 'findings/')[0])
+
+    def test_a_compaction_boundary_links_on_through_its_logical_parent(self):
+        def line(uuid, parent, kind, **rest):
+            return {'uuid': uuid, 'parentUuid': parent, 'type': kind, 'sessionId': 'c1', 'timestamp': '2026-01-05T09:00:00.000Z', **rest}
+        rows = [line('a1', None, 'assistant', message={'content': [{'type': 'text', 'text': self.ASK}]}),
+                line('s1', 'a1', 'system', subtype='turn_duration'),
+                line('s2', None, 'system', subtype='compact_boundary', logicalParentUuid='s1'),
+                line('c1', 's2', 'user', isCompactSummary=True, message={'content': 'summary'}),
+                line('h1', 'c1', 'user', origin={'kind': 'human'}, message={'content': '1. Yes'})]
+        self.assertIsNone(self.write(*rows))
+
+    def test_a_message_typed_while_the_assistant_works_cancels_an_earlier_numbered_yes(self):
+        def queued(text, who):
+            return {'type': 'attachment', 'timestamp': '2026-01-05T09:30:00.000Z',
+                    'attachment': {'type': 'queued_command', 'prompt': text, 'origin': {'kind': who}}}
+        said = (('agent-said', self.ASK), ('human', '1. Yes'))
+        self.assertIsNotNone(self.write(*said, queued('wait, not yet', 'human')))
+        self.assertIsNone(self.write(*said, queued('<task-notification>done</task-notification>', 'task')))
+
+    def test_a_numbered_line_earlier_in_the_turn_rules_the_ask_out(self):
+        def line(uuid, parent, kind, **rest):
+            return {'uuid': uuid, 'parentUuid': parent, 'type': kind, 'sessionId': 'c1', 'timestamp': '2026-01-05T09:00:00.000Z', **rest}
+        rows = [line('h0', None, 'user', origin={'kind': 'human'}, message={'content': 'go'}),
+                line('a1', 'h0', 'assistant', message={'content': [{'type': 'text', 'text': '1. Delete the stale branch (needs your ok)'}]}),
+                line('a3', 'a1', 'assistant', message={'content': [{'type': 'text', 'text': self.ASK}]}),
+                line('h1', 'a3', 'user', origin={'kind': 'human'}, message={'content': '1. Yes'})]
+        self.assertIsNotNone(self.write(*rows))
 
 
 class CheckCommand(unittest.TestCase):

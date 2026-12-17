@@ -275,7 +275,8 @@ def typed(transcript):
         if isinstance(here, str):
             person = (kind == 'user' and (e.get('origin') or {}).get('kind') == 'human') or (
                 kind == 'message' and isinstance(msg, dict) and msg.get('role') == 'user')
-            chain[here] = ('pass' if runtime_line(e) else 'person' if person else kind, e.get('parentUuid', e.get('parentId')), said)
+            up = e.get('parentUuid') or e.get('logicalParentUuid') if 'uuid' in e else e.get('parentId')
+            chain[here] = ('pass' if runtime_line(e) else 'person' if person else kind, up, said)
         if said is not None or kind in ('system', 'attachment') or e.get('isCompactSummary'):
             continue
         if kind == 'session' and isinstance(e.get('id'), str):
@@ -342,7 +343,6 @@ def control_keys():
 NUMBERED_ITEM = re.compile(r'^(\d{1,2})\.[ \t]+(\S.*)$')
 LABEL_LINE = re.compile(r'\s*(?:#{1,4}\s|\*\*[^*\n]{2,80}\*\*\s*$)')
 ANY_NUMBERED = re.compile(r'(?m)^\s*\d{1,2}[.)]\s')
-LEAVES_ALONE = re.compile(r"\b(?:no|not|don'?t|never|without|untouched|unchanged|alone|leaves?|keeps?)\b", re.I)
 
 
 def numbered_items(asked):
@@ -368,39 +368,31 @@ def numbered_items(asked):
     return {} if ANY_NUMBERED.search('\n'.join(lines[i:label])) else items
 
 
-CHANGE_VERB = re.compile(r'^\W*(?:set|add|change|bump|edit|update|write|remove|delete|replace|turn|apply|raise|lower|enable|'
-                         r'disable|switch|move|rename|drop|pin)\b', re.I)
+# the one item form that asks for a control file: the file is what changes by construction, not by a reading of English
+CHANGE_ITEM = re.compile(r'Change `([^`\s]+)`:[ \t]+\S')
 # a link target, a comment or a tag can hold a name that never shows when the list renders
 HIDDEN = re.compile(r'\]\(|<')
 SKILL_MENTION = re.compile(r'(?<![\w-])skills/([a-z0-9][a-z0-9-]*)', re.I)
 
 
-def is_named(word, key):
-    """Whether one word of an item is this control file: the whole name, or a path in this control folder or skill."""
-    word = word.strip('`\'".,;!').casefold()
-    key = key.casefold()
-    return word == key.rstrip('/') or word.startswith(key if key.endswith('/') else key + '/')
-
-
 def asks_for(item, key):
-    """Whether the item's request, the part before its first colon or line end, opens with a change whose object is this
-    control file, the word right after the verb or the last word after in or into, and the item names no other control
-    file or skill anywhere. After to or of a file is as often the topic as the thing changed, so those do not count."""
-    lead = re.split(r':\s|\n', item, maxsplit=1)[0]
-    others = [k for k in control_keys() if k != key and names(item, k)]
-    others += [m for m in SKILL_MENTION.findall(item) if f'skills/{m}'.casefold() != key.casefold()]
-    verb = CHANGE_VERB.match(lead)
-    target = verb and re.match(r'\s*(\S+)', lead[verb.end():])
-    place = re.search(r'\b(?:in|into)\s+(\S+)\s*$', lead)
-    changed = any(m and is_named(m.group(1), key) for m in (target, place))
-    return not HIDDEN.search(item) and bool(verb) and changed and not LEAVES_ALONE.search(lead) and not others
+    """Whether the item is `Change `<path>`: <what changes>` for this key, as the gate names it or as a path whose control
+    label it is, and names no other control file or skill and no hidden text."""
+    m = CHANGE_ITEM.match(item)
+    if not m or key.casefold() not in (m.group(1).casefold(), str(control_label(m.group(1))).casefold()) or HIDDEN.search(item):
+        return False
+    rest = item[m.end() - 1:]
+    others = [k for k in control_keys() if k != key and names(rest, k)]
+    others += [n for n in SKILL_MENTION.findall(rest) if f'skills/{n}'.casefold() != key.casefold()]
+    return not others
 
 
 def numbered(said, key):
     """('yes', item) or ('no', item) when a person's reply answers the numbered "Needs you" item that asks for this control
     file, in the last thing the assistant said before it; (None, '') otherwise. Only a plain short yes is a yes: any other
     answer to that item is a no."""
-    items = {} if NEEDS_YOU.search(str(said.get('earlier') or '')) else numbered_items(said.get('asked'))
+    earlier = str(said.get('earlier') or '')
+    items = {} if NEEDS_YOU.search(earlier) or ANY_NUMBERED.search(earlier) else numbered_items(said.get('asked'))
     text = str(said.get('text') or '').strip()
     marks = list(ANSWER_TO.finditer(text))
     if marks and text[:marks[0].start()].strip(' ,.;'):
@@ -511,6 +503,23 @@ NOBODY = ('nobody yet. A new workspace gets its approvers and its other control 
           'person to edit the file or type a command')
 
 
+def queued_by_person(transcript):
+    """When each message a person typed while the assistant worked was queued: the runtime keeps those as attachments, not
+    as typed lines. A task's notice is queued the same way and is not a person's."""
+    out = []
+    for line in transcript.split('\n'):
+        if 'queued_command' not in line:
+            continue
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        a = e.get('attachment') if isinstance(e, dict) else None
+        if isinstance(a, dict) and a.get('type') == 'queued_command' and (a.get('origin') or {}).get('kind') == 'human':
+            out.append(a.get('timestamp') or e.get('timestamp'))
+    return out
+
+
 def reading(said, key, numbered_ok=False, also=(), action=()):
     """(verdict, the numbered item it answers or '') for one typed message."""
     v = verdict(said['text'], key, also, action)
@@ -527,7 +536,9 @@ def decide(ws, key, transcript, text='', cfg=None, also=(), since=0, action=(), 
     written = typed(transcript)
     read = [(t, reading(t, key, numbered_ok, also if i >= since else (), action)) for i, t in enumerate(written)]
     # a numbered yes answers one ask, so it stands only while nothing was typed after it; a numbered no stands as any no does
-    read = [(t, (None, '') if item and v == 'yes' and i < len(written) - 1 else (v, item)) for i, (t, (v, item)) in enumerate(read)]
+    later = max((when({'at': q}) for q in queued_by_person(transcript)), default=0)
+    read = [(t, (None, '') if item and v == 'yes' and (i < len(written) - 1 or later > t['at']) else (v, item))
+            for i, (t, (v, item)) in enumerate(read)]
     said = [{**t, 'yes': v == 'yes', 'item': item, 'who': me or 'the person here', 'via': 'typed'} for t, (v, item) in read if v]
     # an untimed typed line cannot be placed against a bridge reply, so it is placed where it fails closed
     said = [t if t['at'] else {**t, 'at': 0 if t['yes'] else float('inf')} for t in said]
