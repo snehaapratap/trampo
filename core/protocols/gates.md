@@ -100,9 +100,10 @@ name does not say its effect is made strong by listing its name under `strong_ga
 ## Changing a control file
 
 - **storage: git.** The edit waits for an approver's yes naming the file (`workspace.yaml`, `.claude/settings.json`), or their short
-  answer (`1. yes`, or a bare yes to a list of one item) to a "Needs you" item printed with that number, in the last thing the
-  assistant said before it. The item's request, up to its first colon, names that file to change it, and the item names no
-  other control file. Any other answer to that item, a condition, a refusal, a question or more than six words, is a no.
+  answer (`1. yes`, or a bare yes to a list of one item) to a "Needs you" item printed with that number, in the assistant's
+  message the reply answers (its parent in the transcript; a list ends where a number does not rise). The item's request,
+  up to its first colon, opens with a change (set, add, bump and the like) and names that file, and the item names no
+  other control file or skill. Any other answer to that item, a condition, a refusal, a question or more than six words, is a no.
   The approve line records the item it answered, and the push check reads the reply against that same item. A folder is named with its slash (`slots/`, `agents/`,
   `findings/`, `.claude/hooks/`, `.claude/agents/`) or by the path of the file in it: the folder's word alone does not count. Its
   commit carries `Approved-by: <approver> <reference>`, where the reference is the id `event.py approvals` shows. The

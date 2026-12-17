@@ -1054,6 +1054,30 @@ class NumberedYes(Case):
         for change in ({'read': None}, {'answered': 'another item'}):
             self.assertIsNotNone(approval.proof_problem(self.ws, {**e, **change}, ['Robin Vale']), change)
 
+    def test_an_item_that_mentions_the_file_without_asking_to_change_it_does_not_count(self):
+        for item in ('Merge the docs PR that touches workspace.yaml', 'Review workspace.yaml approvers'):
+            self.assertIsNone(self.read(f'**Needs you:**\n1. {item}', '1. yes'), item)
+
+    def test_an_item_naming_two_skills_opens_neither(self):
+        item = '**Needs you:**\n1. Add skills/notes and skills/deploy-prod: yes adds both, no adds neither.'
+        for key in ('skills/notes', 'skills/deploy-prod'):
+            self.assertIsNone(approval.numbered({'text': '1. yes', 'asked': item}, key)[0], key)
+
+    def test_a_number_printed_again_ends_the_list(self):
+        twice = '**Needs you:**\n1. Merge the docs change: yes merges it.\n\n1. Bump core_version in workspace.yaml: yes bumps it.'
+        self.assertIsNone(self.read(twice, '1. yes'))
+
+    def test_a_reply_is_read_against_the_message_it_answers_not_the_last_one_in_the_file(self):
+        def line(uuid, parent, kind, **rest):
+            return {'uuid': uuid, 'parentUuid': parent, 'type': kind, 'sessionId': 'c1', 'timestamp': '2026-01-05T09:00:00.000Z', **rest}
+        asked = line('a1', None, 'assistant', message={'content': [{'type': 'text', 'text': self.ASK}]})
+        ended = line('s1', 'a1', 'system', subtype='turn_duration')
+        reply = line('h1', 's1', 'user', origin={'kind': 'human'}, message={'content': '1. Yes'})
+        self.assertIsNone(self.write(asked, ended, reply))
+        other = line('a0', None, 'assistant', message={'content': [{'type': 'text', 'text': 'Working on it.'}]})
+        late = line('h2', 'a0', 'user', origin={'kind': 'human'}, message={'content': '1. Yes'})
+        self.assertIsNotNone(self.write(other, asked, late))
+
     def test_a_later_no_naming_the_file_decides_over_the_numbered_yes(self):
         self.assertIn('is a no', self.write(('agent-said', self.ASK), ('human', '1. Yes'), ('human', 'hold workspace.yaml')))
 
