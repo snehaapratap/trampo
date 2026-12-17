@@ -222,14 +222,45 @@ def verdict(text, key, also=(), action=()):
     return None
 
 
+NEEDS_YOU = re.compile(r'^.{0,8}\*\*[^*\n]{0,4}Needs\s+you:?\*\*', re.I | re.M)
+LIST_ITEM = r'\s*(?:[-*+]|\d+[.)])\s'
+ANSWER_TO = re.compile(r'(?:^|(?<=\s))(\d{1,2})[.)](?=\s|$)')
+SHORT_ANSWER = 6
+
+
+def needs_you_block(text):
+    """The Needs-you block of a reply: its header line and the list under it, or None."""
+    lines = (text or '').split('\n')
+    at = next((i for i, l in enumerate(lines) if NEEDS_YOU.search(l)), None)
+    if at is None:
+        return None
+    out = [lines[at]]
+    for i in range(at + 1, len(lines)):
+        l = lines[i]
+        if re.match(r'#{1,4}\s', l) or re.match(r'\s*\*\*[^*\n]{2,60}\*\*\s*$', l):
+            break
+        if not l.strip() and len(out) > 1 and not re.match(LIST_ITEM, lines[i + 1] if i + 1 < len(lines) else ''):
+            break
+        out.append(l)
+    return '\n'.join(out)
+
+
+def needs_you_items(block):
+    listed = re.findall(rf'^{LIST_ITEM}+.*(?:\n(?!{LIST_ITEM}).*)*', block, re.M)
+    if listed:
+        return [s.strip() for s in listed]
+    inline = NEEDS_YOU.sub('', block).strip()
+    return [inline] if inline else []
+
+
 def typed(transcript):
     """What a person typed in this session, as [{text, at}]. Only a line the session itself marks as a person's:
     a message from another agent, a notification or the assistant's own words never count. A Pi transcript marks
     nothing: it stores a prompt template and a message an extension sent as the user's, so a Pi message counts only
     where the extension recorded the typed input it came from, once for each record."""
-    out, sitting, recorded = [], None, Counter()
+    out, sitting, recorded, asked = [], None, Counter(), ''
     for line in transcript.split('\n'):
-        if '"user"' not in line and '"session"' not in line and PI_TYPED not in line:
+        if '"user"' not in line and '"session"' not in line and PI_TYPED not in line and '"assistant"' not in line:
             continue
         try:
             e = json.loads(line)
@@ -238,18 +269,62 @@ def typed(transcript):
         if not isinstance(e, dict):
             continue
         kind, msg = e.get('type'), e.get('message')
+        said = said_by_assistant(e)
+        if said is not None:
+            asked = said or asked
+            continue
         if kind == 'session' and isinstance(e.get('id'), str):
             sitting = e['id']
         elif kind == 'custom' and e.get('customType') == PI_TYPED and isinstance(e.get('data'), dict):
             recorded[str(e['data'].get('sha'))] += 1
         elif kind == 'user' and (e.get('origin') or {}).get('kind') == 'human':
-            out.append({'text': text_of(msg), 'at': when({'at': e.get('timestamp')}), 'stamp': e.get('timestamp'), 'sitting': e.get('sessionId')})
+            out.append({'text': text_of(msg), 'at': when({'at': e.get('timestamp')}), 'stamp': e.get('timestamp'),
+                        'sitting': e.get('sessionId'), 'asked': asked})
         elif kind == 'message' and isinstance(msg, dict) and msg.get('role') == 'user':
             text = text_of(msg)
             if recorded[sha(text)] > 0:
                 recorded[sha(text)] -= 1
-                out.append({'text': text, 'at': when({'at': e.get('timestamp')}), 'stamp': e.get('timestamp'), 'sitting': sitting})
+                out.append({'text': text, 'at': when({'at': e.get('timestamp')}), 'stamp': e.get('timestamp'), 'sitting': sitting,
+                            'asked': asked})
     return out
+
+
+def said_by_assistant(e):
+    """The text of an assistant line, '' for one that only calls tools, None for any other line."""
+    msg = e.get('message') if isinstance(e.get('message'), dict) else {}
+    if not (e.get('type') == 'assistant' or (e.get('type') == 'message' and msg.get('role') == 'assistant')):
+        return None
+    content = msg.get('content')
+    return ''.join(b['text'] for b in content if isinstance(b, dict) and b.get('type') == 'text' and isinstance(b.get('text'), str)) \
+        if isinstance(content, list) else ''
+
+
+def control_keys():
+    return [f if f.startswith('.') else Path(f).name for f in CONTROL_FILES] + [d + '/' for d in CONTROL_DIRS]
+
+
+def numbered(said, key):
+    """('yes', item) or ('no', item) when a person's short reply answers the numbered "Needs you" item that names this
+    control file, in the last thing the assistant said before it; (None, '') otherwise. An item that names another
+    control file too is read as no answer, so the person names the file."""
+    items = needs_you_items(needs_you_block(said.get('asked') or '') or '')
+    text = str(said.get('text') or '').strip()
+    marks = list(ANSWER_TO.finditer(text))
+    if marks and text[:marks[0].start()].strip(' ,.;'):
+        return None, ''
+    answers = {int(m.group(1)): text[m.end():marks[i + 1].start() if i + 1 < len(marks) else len(text)]
+               for i, m in enumerate(marks)} if marks else ({1: text} if len(items) == 1 else {})
+    found = None, ''
+    for n, item in enumerate(items, 1):
+        if n not in answers or not names(item, key) or any(names(item, k) for k in control_keys() if k != key):
+            continue
+        reply = answers[n]
+        words = WORD.findall(reply.lower())
+        if '?' in reply or NO.search(reply) or CONDITION.search(reply) or len(words) > SHORT_ANSWER:
+            return 'no', item
+        if words and (words[0] in SAID_YES or YES.search(reply)) and all(w in SAID_YES or w in FILLER or YES.search(w) for w in words):
+            found = 'yes', item
+    return found
 
 
 def text_of(message):
@@ -339,15 +414,21 @@ NOBODY = ('nobody yet. A new workspace gets its approvers and its other control 
           'person to edit the file or type a command')
 
 
-def decide(ws, key, transcript, text='', cfg=None, also=(), since=0, action=(), accept=None):
+def reading(said, key, numbered_ok=False, also=(), action=()):
+    """(verdict, the numbered item it answers or '') for one typed message."""
+    v = verdict(said['text'], key, also, action)
+    return (v, '') if v or not numbered_ok else numbered(said, key)
+
+
+def decide(ws, key, transcript, text='', cfg=None, also=(), since=0, action=(), accept=None, numbered_ok=False):
     """(None, by, via, ref, proof) when an approver's latest word on this subject is a yes, else (why, None, None, None, {}).
     The proof ties the line the hook writes to the message it read, so that line cannot stand alone. `also` are other
     names the subject was shown under, read only in the messages typed from number `since` on."""
     approvers = listed(cfg if cfg is not None else approved_config(ws), 'approvers')
     me = common.identity(ws)
     mine = any(same(me, a) for a in approvers)
-    read = [(t, verdict(t['text'], key, also if i >= since else (), action)) for i, t in enumerate(typed(transcript))]
-    said = [{**t, 'yes': v == 'yes', 'who': me or 'the person here', 'via': 'typed'} for t, v in read if v]
+    read = [(t, reading(t, key, numbered_ok, also if i >= since else (), action)) for i, t in enumerate(typed(transcript))]
+    said = [{**t, 'yes': v == 'yes', 'item': item, 'who': me or 'the person here', 'via': 'typed'} for t, (v, item) in read if v]
     # an untimed typed line cannot be placed against a bridge reply, so it is placed where it fails closed
     said = [t if t['at'] else {**t, 'at': 0 if t['yes'] else float('inf')} for t in said]
     handed = [t for t in said if t['yes']] if not mine else []
@@ -371,6 +452,8 @@ def decide(ws, key, transcript, text='', cfg=None, also=(), since=0, action=(), 
         why = accept(str(last['text']))
     if last and last['yes'] and not why:
         proof = {'msg_sha': sha(str(last['text'])), 'msg_at': last.get('stamp')} if last['via'] == 'typed' else {}
+        if last.get('item'):
+            proof.update(read='numbered', answered=shown(last['item'], 300))
         return None, last['who'], last['via'], last.get('ref'), proof
     if last and not last['yes'] and not why:
         why = (f"{shown(last['who'], 60)}'s latest message on {key}, {json.dumps(str(last['text'])[:80])}, is a no; it decides "
@@ -577,7 +660,8 @@ def proof_problem(ws, e, approvers, strict=True, transcripts=None):
         return ('the approve line cannot be tied to a typed message: the transcript of its sitting cannot be read on this '
                 f'machine (looked in {project_dirs(ws, transcripts)[0]})') if strict else None
     for t in (t for text in texts for t in typed(text)):
-        if t['sitting'] == sitting and sha(t['text']) == digest and verdict(t['text'], str(e.get('key') or '')) == 'yes':
+        if t['sitting'] == sitting and sha(t['text']) == digest \
+                and reading(t, str(e.get('key') or ''), e.get('gate') == 'control file')[0] == 'yes':
             return None
     return 'no message a person typed in that sitting matches the approve line, so it is not a typed message'
 

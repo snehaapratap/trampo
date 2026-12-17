@@ -119,8 +119,9 @@ def ask(ws, data, gate, key, text, **fields):
     """None when an approver's latest word on `key` is a yes, else why not. The yes is recorded with the proof that ties it
     to the message or bridge reply read here: only this hook writes an approve line, and nothing else counts one."""
     also, since, action, used = fields.pop('also', ()), fields.pop('since', 0), fields.pop('action', ()), fields.pop('used', ())
-    accept = fields.pop('accept', None)
-    why, by, via, ref, proof = approval.decide(ws, key, transcript_of(data), text, also=also, since=since, action=action, accept=accept)
+    accept, numbered = fields.pop('accept', None), fields.pop('numbered', False)
+    why, by, via, ref, proof = approval.decide(ws, key, transcript_of(data), text, also=also, since=since, action=action,
+                                               accept=accept, numbered_ok=numbered)
     if not why and (proof.get('msg_sha') in used or ref in used):
         why = (f'that yes for {key} was already used, or given at another state of it: an approver types a new yes naming {key} '
                'for what it is now')
@@ -326,11 +327,13 @@ def control_why(ws, data, cmd, path):
     if common.storage_of(ws) == 'files':
         return (f'{label} is a control file: on a shared folder it changes only through `event.py journal --approval '
                 'proposals/<file>.md`, after an approver said yes to that proposal by name')
-    why = ask(ws, data, 'control file', label, cmd or '', subject=subject_of_active(ws, data), path=rel or label)
+    why = ask(ws, data, 'control file', label, cmd or '', subject=subject_of_active(ws, data), path=rel or label, numbered=True)
     return why and (f'{label} is a control file (it decides what the assistant may do). It changes on an approver\'s yes naming '
                     f'{label}{FOLDER_HINT if label.endswith("/") else ""}, and its commit carries "Approved-by: <approver> <reference>", checked at push. '
-                    f'When you ask, show the line "{approval.shortest_yes(label)}" by itself: an explanation on that line with a refusal '
-                    f'or condition word in it reads as a no (`approval.py check` tells you how a line reads).\n{why}')
+                    f'Ask it as a numbered "Needs you" item that names {label} and no other control file, as the last thing you say: '
+                    f'their "N. yes" to it counts. Otherwise show the line "{approval.shortest_yes(label)}" by itself: an explanation '
+                    f'on that line with a refusal or condition word in it reads as a no (`approval.py check` tells you how a line '
+                    f'reads).\n{why}')
 
 
 TEAM_COPY = 'team copy'
@@ -1607,9 +1610,10 @@ def touch(data):
     return None
 
 
-NEEDS_YOU = re.compile(r'^.{0,8}\*\*[^*\n]{0,4}Needs\s+you:?\*\*', re.I | re.M)
+NEEDS_YOU = approval.NEEDS_YOU
+needs_you_block, needs_you_items = approval.needs_you_block, approval.needs_you_items
 LONG_ANSWER = 1500
-LIST_ITEM = r'\s*(?:[-*+]|\d+[.)])\s'
+LIST_ITEM = approval.LIST_ITEM
 # A question put to the person. A false pass costs nothing and a false block costs a turn, so REASONED is generous.
 ASK = re.compile(r'\b(should i|shall i|do you want|would you like|want me to|which (one|way|option)|do you prefer|is it ok to|can i)\b'
                  r'|\?\s*$', re.I)
@@ -1623,31 +1627,6 @@ and flag it for review. Decide what the evidence settles; hand over only what it
 Keep the item for what is the person's alone: money, a message that leaves the team, timing of a release, scope, or a
 preference the evidence cannot settle. Then write it so it carries its own consequence, for example: "Send the
 letter today: yes reaches them before the deadline, no waits to Monday. Your call, I have no basis to pick."""
-
-
-def needs_you_block(text):
-    """The Needs-you block of a reply: its header line and the list under it, or None."""
-    lines = (text or '').split('\n')
-    at = next((i for i, l in enumerate(lines) if NEEDS_YOU.search(l)), None)
-    if at is None:
-        return None
-    out = [lines[at]]
-    for i in range(at + 1, len(lines)):
-        l = lines[i]
-        if re.match(r'#{1,4}\s', l) or re.match(r'\s*\*\*[^*\n]{2,60}\*\*\s*$', l):
-            break
-        if not l.strip() and len(out) > 1 and not re.match(LIST_ITEM, lines[i + 1] if i + 1 < len(lines) else ''):
-            break
-        out.append(l)
-    return '\n'.join(out)
-
-
-def needs_you_items(block):
-    listed = re.findall(rf'^{LIST_ITEM}+.*(?:\n(?!{LIST_ITEM}).*)*', block, re.M)
-    if listed:
-        return [s.strip() for s in listed]
-    inline = NEEDS_YOU.sub('', block).strip()
-    return [inline] if inline else []
 
 
 def bare_asks(text):

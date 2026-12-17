@@ -99,7 +99,10 @@ name does not say its effect is made strong by listing its name under `strong_ga
 
 ## Changing a control file
 
-- **storage: git.** The edit waits for an approver's yes naming the file (`workspace.yaml`, `.claude/settings.json`). A folder is named with its slash (`slots/`, `agents/`,
+- **storage: git.** The edit waits for an approver's yes naming the file (`workspace.yaml`, `.claude/settings.json`), or their short
+  answer (`1. yes`, or a bare yes to an ask of one item) to a numbered "Needs you" item that names that file and no other control
+  file, in the last thing the assistant said before it. A condition, a refusal, a question mark or more than six words is no
+  such answer. The approve line records the item it answered. A folder is named with its slash (`slots/`, `agents/`,
   `findings/`, `.claude/hooks/`, `.claude/agents/`) or by the path of the file in it: the folder's word alone does not count. Its
   commit carries `Approved-by: <approver> <reference>`, where the reference is the id `event.py approvals` shows. The
   pre-push hook refuses a push to the team branch whose control-file changes lack that line, name someone the team's
