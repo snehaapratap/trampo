@@ -8,6 +8,10 @@ was built from. Unless an entry says more, upgrading means setting `core_version
 
 ### Added
 - A control-file change opens on the approver's short answer `N. yes` to item N of a tight numbered "Needs you" list (numbered from 1, nothing between the items) in the assistant's message the reply answers, when that item reads ``N. Change `<file>`: <what changes>`` for that one control file. In one long run the owner had to repeat 7 of 8 such approvals naming the file. A condition, refusal, question mark or long reply is not read as one, and an item naming two control files still needs the file named. The approve line records the item, and the push check re-reads it from the transcript. (new)
+
+## [0.9.2] - 2026-12-17
+
+### Added
 - A worker dispatched to a linked worktree caches in `trampo-cache/` in that worktree's own git folder, with `XDG_CACHE_HOME` and `PIP_CACHE_DIR` set there. uv and pip were refused on the home folder's cache, and every worker redirected them by hand. The sandbox already opened that folder to the worker, so nothing new is opened. (new)
 - The review agent labels what became of each finding it posted: `fixed` when a later head of the same review no longer holds the line the finding quotes (the finding's own line, read in the worktree the launch program made for that head), `accepted-risk` when a person replies `accept risk <id>: <reason>` (a reply with no reason decides nothing), and `missed` when a finding is first posted at a later head on a line unchanged since an earlier head the review was reported at, with the earlier head in the event's note. A finding a person already decided keeps that label.
 - `event.py report`'s "review findings:" line prints precision for the window (fixed, accepted and accepted-risk over those and rejected; ignored findings are left out), the lowest and highest precision of the four windows of the same length before it that hold at least 20 findings of known outcome, and the misses. A window with fewer than 20 prints "precision: too few to read (<n>)". The finding verdicts `fixed`, `accepted-risk` and `missed` are new.
