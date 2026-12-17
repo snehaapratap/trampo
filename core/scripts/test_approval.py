@@ -1012,7 +1012,7 @@ class NumberedYes(Case):
     # Replies an owner typed to a numbered ask in one long run, item 1 naming the control file. 'unclear' must never open.
     CORPUS = [('1. Approved 2. YEs 3. Yes', 'yes'), ('1. approved 2. Yes', 'yes'), ('1. Approved 2. Run it', 'yes'),
               ('1. Approved', 'yes'), ('1. yes', 'yes'), ('1. ok', 'yes'), ('Approved', 'unclear'), ('1/2 approved', 'unclear'),
-              ('1. do the bump', 'unclear'), ('1. B', 'unclear'), ('It\'s applied now?', 'unclear'),
+              ('1. do the bump', 'no'), ('1. B', 'no'), ('It\'s applied now?', 'unclear'),
               ('1. yes, if the tests pass', 'no'), ('1. no', 'no'), ('1. not now', 'no'), ('1. hold', 'no'),
               ('1. yes? what does it change', 'no'), ('2. yes', 'unclear'), ('yes 1. no', 'unclear')]
 
@@ -1020,6 +1020,39 @@ class NumberedYes(Case):
         for reply, label in self.CORPUS:
             got = approval.numbered({'text': reply, 'asked': self.ASK}, 'workspace.yaml')[0]
             self.assertEqual(got == 'yes', label == 'yes', reply)
+
+    def read(self, asked, reply):
+        return approval.numbered({'text': reply, 'asked': asked}, 'workspace.yaml')[0]
+
+    def test_a_needs_you_of_nothing_or_without_a_numbered_list_asks_nothing(self):
+        self.assertIsNone(self.read('**Needs you:** nothing\n\nI read workspace.yaml and core_version is 0.9.1.', 'ok'))
+        self.assertIsNone(self.read('**Needs you:** set core_version in workspace.yaml.', 'yes'))
+
+    def test_an_answer_goes_to_the_item_printed_with_its_number_and_sub_bullets_are_part_of_their_item(self):
+        nested = '**Needs you:**\n1. Merge the docs change\n   - it leaves workspace.yaml alone\n2. Rename the card'
+        self.assertIsNone(self.read(nested, '2. yes'))
+        shifted = '**Needs you:**\n2. Bump core_version in workspace.yaml: yes bumps it, no keeps it.\n3. Merge docs'
+        self.assertIsNone(self.read(shifted, '1. yes'))
+        self.assertEqual(self.read(shifted, '2. yes'), 'yes')
+
+    def test_any_answer_to_the_item_that_is_not_a_plain_yes_is_a_no(self):
+        for reply in ('1. nope', '1. n', '1. decline', '1. cancel', '1. nah', '1. B'):
+            self.assertEqual(self.read(self.ASK, reply), 'no', reply)
+
+    def test_an_item_that_names_the_file_only_to_leave_it_alone_does_not_ask_for_it(self):
+        for item in ('Merge the docs PR; it does not touch workspace.yaml.', 'Rename the card (workspace.yaml untouched).'):
+            self.assertIsNone(self.read(f'**Needs you:**\n1. {item}', '1. yes'), item)
+
+    def test_an_assistant_line_held_as_plain_text_moves_the_ask_on(self):
+        moved = {'type': 'assistant', 'message': {'content': 'Never mind, I will leave workspace.yaml alone.'}}
+        self.assertIsNotNone(self.write(('agent-said', self.ASK), moved, ('human', 'yes')))
+        self.assertIsNotNone(self.write(('agent-said', self.ASK), moved, ('human', '1. yes')))
+
+    def test_the_proof_reads_a_numbered_answer_only_for_the_line_that_recorded_it_and_its_item(self):
+        self.assertIsNone(self.write(('agent-said', self.ASK), ('human', '1. Yes')))
+        e = [e for e in common.session_events(self.ws, self.sid) if e['ev'] == 'approve'][-1]
+        for change in ({'read': None}, {'answered': 'another item'}):
+            self.assertIsNotNone(approval.proof_problem(self.ws, {**e, **change}, ['Robin Vale']), change)
 
     def test_a_later_no_naming_the_file_decides_over_the_numbered_yes(self):
         self.assertIn('is a no', self.write(('agent-said', self.ASK), ('human', '1. Yes'), ('human', 'hold workspace.yaml')))

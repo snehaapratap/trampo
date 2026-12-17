@@ -295,6 +295,8 @@ def said_by_assistant(e):
     if not (e.get('type') == 'assistant' or (e.get('type') == 'message' and msg.get('role') == 'assistant')):
         return None
     content = msg.get('content')
+    if isinstance(content, str):
+        return content
     return ''.join(b['text'] for b in content if isinstance(b, dict) and b.get('type') == 'text' and isinstance(b.get('text'), str)) \
         if isinstance(content, list) else ''
 
@@ -303,27 +305,55 @@ def control_keys():
     return [f if f.startswith('.') else Path(f).name for f in CONTROL_FILES] + [d + '/' for d in CONTROL_DIRS]
 
 
+NUMBERED_ITEM = re.compile(r'^(\d{1,2})[.)][ \t]+(.*)$')
+LEAVES_ALONE = re.compile(r"\b(?:no|not|don'?t|never|without|untouched|unchanged|alone|leaves?|keeps?)\b", re.I)
+
+
+def numbered_items(asked):
+    """{printed number: item text} of the numbered list in a "Needs you" block. Only lines that open at the margin with a
+    number are items; an indented or bulleted line below one belongs to it."""
+    block = needs_you_block(asked or '') or ''
+    items, at = {}, None
+    for line in block.split('\n')[1:]:
+        m = NUMBERED_ITEM.match(line)
+        if m:
+            at = int(m.group(1))
+            items[at] = m.group(2)
+        elif at is not None and line.strip():
+            items[at] += '\n' + line.strip()
+    return items
+
+
+def asks_for(item, key):
+    """Whether the item's request, the part before its first colon or line end, names this control file to change it, and
+    names no other control file anywhere in the item."""
+    lead = re.split(r':\s|\n', item, maxsplit=1)[0]
+    return names(lead, key) and not LEAVES_ALONE.search(lead) and not any(names(item, k) for k in control_keys() if k != key)
+
+
 def numbered(said, key):
-    """('yes', item) or ('no', item) when a person's short reply answers the numbered "Needs you" item that names this
-    control file, in the last thing the assistant said before it; (None, '') otherwise. An item that names another
-    control file too is read as no answer, so the person names the file."""
-    items = needs_you_items(needs_you_block(said.get('asked') or '') or '')
+    """('yes', item) or ('no', item) when a person's reply answers the numbered "Needs you" item that asks for this control
+    file, in the last thing the assistant said before it; (None, '') otherwise. Only a plain short yes is a yes: any other
+    answer to that item is a no."""
+    items = numbered_items(said.get('asked'))
     text = str(said.get('text') or '').strip()
     marks = list(ANSWER_TO.finditer(text))
     if marks and text[:marks[0].start()].strip(' ,.;'):
         return None, ''
     answers = {int(m.group(1)): text[m.end():marks[i + 1].start() if i + 1 < len(marks) else len(text)]
-               for i, m in enumerate(marks)} if marks else ({1: text} if len(items) == 1 else {})
+               for i, m in enumerate(marks)} if marks else ({next(iter(items)): text} if len(items) == 1 else {})
     found = None, ''
-    for n, item in enumerate(items, 1):
-        if n not in answers or not names(item, key) or any(names(item, k) for k in control_keys() if k != key):
+    for n, item in items.items():
+        if n not in answers or not asks_for(item, key):
             continue
         reply = answers[n]
         words = WORD.findall(reply.lower())
-        if '?' in reply or NO.search(reply) or CONDITION.search(reply) or len(words) > SHORT_ANSWER:
+        plain = bool(words) and len(words) <= SHORT_ANSWER and '?' not in reply and not NO.search(reply) \
+            and not CONDITION.search(reply) and (words[0] in SAID_YES or bool(YES.search(reply))) \
+            and all(w in SAID_YES or w in FILLER or YES.search(w) for w in words)
+        if not plain:
             return 'no', item
-        if words and (words[0] in SAID_YES or YES.search(reply)) and all(w in SAID_YES or w in FILLER or YES.search(w) for w in words):
-            found = 'yes', item
+        found = 'yes', item
     return found
 
 
@@ -660,8 +690,10 @@ def proof_problem(ws, e, approvers, strict=True, transcripts=None):
         return ('the approve line cannot be tied to a typed message: the transcript of its sitting cannot be read on this '
                 f'machine (looked in {project_dirs(ws, transcripts)[0]})') if strict else None
     for t in (t for text in texts for t in typed(text)):
-        if t['sitting'] == sitting and sha(t['text']) == digest \
-                and reading(t, str(e.get('key') or ''), e.get('gate') == 'control file')[0] == 'yes':
+        if t['sitting'] != sitting or sha(t['text']) != digest:
+            continue
+        v, item = reading(t, str(e.get('key') or ''), e.get('read') == 'numbered' and e.get('gate') == 'control file')
+        if v == 'yes' and (e.get('read') != 'numbered' or shown(item, 300) == e.get('answered')):
             return None
     return 'no message a person typed in that sitting matches the approve line, so it is not a typed message'
 
