@@ -100,13 +100,17 @@ name does not say its effect is made strong by listing its name under `strong_ga
 ## Changing a control file
 
 - **storage: git.** The edit waits for an approver's yes naming the file (`workspace.yaml`, `.claude/settings.json`), or their short
-  answer `N. yes` to item N of a tight "Needs you" list in the assistant's message the reply answers (its parent in the
-  transcript): lines `1. `, `2. `, ... at the margin right under the header, numbered from 1 with nothing between them, and
-  no other numbered line after them. Any other shape asks nothing, an item holding a link target or a tag asks nothing, and a bare yes never counts. The
-  numbered yes stands only while it is the last thing the approver typed. The item's request, up to
-  its first colon, opens with a change (set, add, bump and the like) whose object is that file, named right after the verb
-  or at the end after in, to, into or of, and the item names no other control file or skill, and no numbered line
-  appears anywhere else in the message. Answering one item twice in a reply is a no. Any other answer to that item, a condition, a refusal, a question or more than six words, is a no.
+  answer `N. yes` to item N of a "Needs you" list. That answer counts only when all of these hold:
+  - The list is in the text the turn ended on, the message the reply links to in the transcript, and it is the turn's only
+    "Needs you" header.
+  - The list is tight: `1. `, `2. `, ... at the margin right under the header, numbered from 1 with nothing between them, and
+    no numbered line on the header line, above it, or below the list before the next labelled block.
+  - Item N's request, up to its first colon, opens with a change (set, add, bump and the like) whose object is the file:
+    the word right after the verb, or the last word after in or into. After to or of a file is as often the topic.
+  - The item names no other control file or skill, and holds no link target or tag.
+  - The reply is a plain short yes to that item, given once, and is the last thing the approver typed. Any other answer to
+    it, with a condition, a refusal, a question or more than six words, is a no. A bare yes never counts.
+
   The approve line records the item it answered, and the push check reads the reply against that same item. A folder is named with its slash (`slots/`, `agents/`,
   `findings/`, `.claude/hooks/`, `.claude/agents/`) or by the path of the file in it: the folder's word alone does not count. Its
   commit carries `Approved-by: <approver> <reference>`, where the reference is the id `event.py approvals` shows. The

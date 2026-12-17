@@ -273,7 +273,9 @@ def typed(transcript):
         said = said_by_assistant(e)
         here = e.get('uuid') if 'uuid' in e else e.get('id') if kind != 'session' else None
         if isinstance(here, str):
-            chain[here] = ('pass' if runtime_line(e) else kind, e.get('parentUuid', e.get('parentId')), said)
+            person = (kind == 'user' and (e.get('origin') or {}).get('kind') == 'human') or (
+                kind == 'message' and isinstance(msg, dict) and msg.get('role') == 'user')
+            chain[here] = ('pass' if runtime_line(e) else 'person' if person else kind, e.get('parentUuid', e.get('parentId')), said)
         if said is not None or kind in ('system', 'attachment') or e.get('isCompactSummary'):
             continue
         if kind == 'session' and isinstance(e.get('id'), str):
@@ -282,13 +284,13 @@ def typed(transcript):
             recorded[str(e['data'].get('sha'))] += 1
         elif kind == 'user' and (e.get('origin') or {}).get('kind') == 'human':
             out.append({'text': text_of(msg), 'at': when({'at': e.get('timestamp')}), 'stamp': e.get('timestamp'),
-                        'sitting': e.get('sessionId'), 'asked': answered(chain, e.get('parentUuid'))})
+                        'sitting': e.get('sessionId'), **dict(zip(('asked', 'earlier'), answered(chain, e.get('parentUuid'))))})
         elif kind == 'message' and isinstance(msg, dict) and msg.get('role') == 'user':
             text = text_of(msg)
             if recorded[sha(text)] > 0:
                 recorded[sha(text)] -= 1
                 out.append({'text': text, 'at': when({'at': e.get('timestamp')}), 'stamp': e.get('timestamp'), 'sitting': sitting,
-                            'asked': answered(chain, e.get('parentId'))})
+                            **dict(zip(('asked', 'earlier'), answered(chain, e.get('parentId'))))})
     return out
 
 
@@ -303,16 +305,22 @@ def runtime_line(e):
 
 
 def answered(chain, parent):
-    """The text of the assistant line a typed line replies to: its parent, past the runtime's own lines. '' when the parent is anything else, such as a tool's result, or the transcript links no lines, so a
-    reply is never read against an ask it may not have seen."""
-    seen = set()
+    """(the text the turn a typed line replies to ended on, the turn's earlier text back to the person's previous message):
+    the reply's parent past the runtime's own lines. ('', '') when the parent is anything else, such as a
+    tool's result, or the transcript links no lines, so a reply is never read against an ask it may not have seen."""
+    texts, seen = [], set()
     while parent in chain and parent not in seen:
         seen.add(parent)
         kind, up, said = chain[parent]
+        if kind == 'person':
+            break
         if kind != 'pass':
-            return said or ''
+            if not texts and not said:
+                return '', ''
+            if said:
+                texts.append(said)
         parent = up
-    return ''
+    return texts[0] if texts else '', '\n\n'.join(reversed(texts[1:]))
 
 
 def said_by_assistant(e):
@@ -332,19 +340,22 @@ def control_keys():
 
 
 NUMBERED_ITEM = re.compile(r'^(\d{1,2})\.[ \t]+(\S.*)$')
+LABEL_LINE = re.compile(r'\s*(?:#{1,4}\s|\*\*[^*\n]{2,80}\*\*\s*$)')
 ANY_NUMBERED = re.compile(r'(?m)^\s*\d{1,2}[.)]\s')
 LEAVES_ALONE = re.compile(r"\b(?:no|not|don'?t|never|without|untouched|unchanged|alone|leaves?|keeps?)\b", re.I)
 
 
 def numbered_items(asked):
     """{number: item} when the "Needs you" header is followed by a tight list, one `N. ` line at the margin for each item,
-    numbered 1, 2, 3 with nothing between them, and no other numbered line anywhere in the message; {} otherwise. Any other
+    numbered 1, 2, 3 with nothing between them; no number on the header line, above it, or below the list before the next
+    labelled block; and one such header. {} otherwise. Any other
     shape can render with numbers or items the person sees differently, so it asks nothing."""
     lines = (asked or '').split('\n')
-    at = next((i for i, l in enumerate(lines) if NEEDS_YOU.search(l)), None)
-    if at is None:
+    heads = [i for i, l in enumerate(lines) if NEEDS_YOU.search(l)]
+    if len(heads) != 1:
         return {}
-    if ANY_NUMBERED.search('\n'.join(lines[:at])):
+    at = heads[0]
+    if ANY_NUMBERED.search('\n'.join(lines[:at])) or re.search(r'\d[.)]', NEEDS_YOU.sub('', lines[at])):
         return {}
     items, i = {}, at + 1
     while i < len(lines) and lines[i].strip():
@@ -353,7 +364,8 @@ def numbered_items(asked):
             return {}
         items[len(items) + 1] = m.group(2)
         i += 1
-    return {} if ANY_NUMBERED.search('\n'.join(lines[i:])) else items
+    label = next((j for j in range(i, len(lines)) if LABEL_LINE.match(lines[j])), len(lines))
+    return {} if ANY_NUMBERED.search('\n'.join(lines[i:label])) else items
 
 
 CHANGE_VERB = re.compile(r'^\W*(?:set|add|change|bump|edit|update|write|remove|delete|replace|turn|apply|raise|lower|enable|'
@@ -363,17 +375,24 @@ HIDDEN = re.compile(r'\]\(|<')
 SKILL_MENTION = re.compile(r'(?<![\w-])skills/([a-z0-9][a-z0-9-]*)', re.I)
 
 
+def is_named(word, key):
+    """Whether one word of an item is this control file: the whole name, or a path in this control folder or skill."""
+    word = word.strip('`\'".,;!').casefold()
+    key = key.casefold()
+    return word == key.rstrip('/') or word.startswith(key if key.endswith('/') else key + '/')
+
+
 def asks_for(item, key):
     """Whether the item's request, the part before its first colon or line end, opens with a change whose object is this
-    control file, right after the verb or at the end of the request after in, to, into or of, and the item names no other
-    control file or skill anywhere."""
+    control file, the word right after the verb or the last word after in or into, and the item names no other control
+    file or skill anywhere. After to or of a file is as often the topic as the thing changed, so those do not count."""
     lead = re.split(r':\s|\n', item, maxsplit=1)[0]
     others = [k for k in control_keys() if k != key and names(item, k)]
     others += [m for m in SKILL_MENTION.findall(item) if f'skills/{m}'.casefold() != key.casefold()]
     verb = CHANGE_VERB.match(lead)
     target = verb and re.match(r'\s*(\S+)', lead[verb.end():])
-    place = re.search(r'\b(?:in|to|into|of)\s+(\S+?)\W*$', lead)
-    changed = bool(target and names(target.group(1), key)) or bool(place and names(place.group(1), key))
+    place = re.search(r'\b(?:in|into)\s+(\S+)\s*$', lead)
+    changed = any(m and is_named(m.group(1), key) for m in (target, place))
     return not HIDDEN.search(item) and bool(verb) and changed and not LEAVES_ALONE.search(lead) and not others
 
 
@@ -381,7 +400,7 @@ def numbered(said, key):
     """('yes', item) or ('no', item) when a person's reply answers the numbered "Needs you" item that asks for this control
     file, in the last thing the assistant said before it; (None, '') otherwise. Only a plain short yes is a yes: any other
     answer to that item is a no."""
-    items = numbered_items(said.get('asked'))
+    items = {} if NEEDS_YOU.search(str(said.get('earlier') or '')) else numbered_items(said.get('asked'))
     text = str(said.get('text') or '').strip()
     marks = list(ANSWER_TO.finditer(text))
     if marks and text[:marks[0].start()].strip(' ,.;'):

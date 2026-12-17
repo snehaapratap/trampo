@@ -1087,7 +1087,7 @@ class NumberedYes(Case):
         self.assertIsNone(self.read(loose, '1. yes'))
         bulleted = '**Needs you:**\n1. Bump core_version in workspace.yaml: yes bumps it.\n- Also: should the release go out today?'
         self.assertIsNone(self.read(bulleted, '1. yes'))
-        self.assertIsNone(self.read(self.ASK + '\n\n**Detail**\n1. a later numbered line', '1. yes'))
+        self.assertIsNone(self.read(self.ASK + '\n\nThen:\n1. a later numbered line', '1. yes'))
 
     def test_a_file_named_only_where_the_person_cannot_see_it_asks_nothing(self):
         for item in ('[Set the release note](workspace.yaml): yes publishes it.',
@@ -1122,7 +1122,7 @@ class NumberedYes(Case):
     def test_an_item_that_names_the_file_but_does_not_change_it_asks_nothing(self):
         for item in ('Update the card to say workspace.yaml stays at 0.9.1', 'Add a note that workspace.yaml is fine'):
             self.assertIsNone(self.read(f'**Needs you:**\n1. {item}', '1. yes'), item)
-        for item in ('Add Sam to workspace.yaml', 'Turn replay on in workspace.yaml', 'Edit workspace.yaml to pin 0.9.2'):
+        for item in ('Add Sam in workspace.yaml', 'Turn replay on in workspace.yaml', 'Edit workspace.yaml to pin 0.9.2'):
             self.assertEqual(self.read(f'**Needs you:**\n1. {item}: yes does it, no leaves it.', '1. yes'), 'yes', item)
 
     def test_an_item_answered_twice_in_one_reply_is_a_no(self):
@@ -1142,6 +1142,35 @@ class NumberedYes(Case):
         self.assertIsNone(self.write(*rows))
         queued = line('q1', 'a1', 'attachment', attachment={'type': 'queued_command', 'prompt': 'x'})
         self.assertIsNotNone(self.write(rows[0], queued, line('h2', 'q1', 'user', origin={'kind': 'human'}, message={'content': '1. Yes'})))
+
+    def test_the_file_after_to_or_of_is_a_topic_not_the_change(self):
+        for item in ('Drop the reference to workspace.yaml', 'Add a link to workspace.yaml', 'Write a summary of workspace.yaml',
+                     'Add Sam to workspace.yaml'):
+            self.assertIsNone(self.read(f'**Needs you:**\n1. {item}: yes does it.', '1. yes'), item)
+
+    def test_a_number_on_the_header_line_rules_the_ask_out(self):
+        self.assertIsNone(self.read('**Needs you:** 1. Merge the docs change\n1. Bump core_version in workspace.yaml: yes bumps it.', '1. yes'))
+
+    def test_another_file_whose_name_starts_with_the_control_files_is_not_it(self):
+        self.assertIsNone(self.read('**Needs you:**\n1. Rename workspace.yaml.bak: yes tidies the folder.', '1. yes'))
+
+    def test_detail_blocks_with_numbered_steps_may_follow_a_labelled_heading(self):
+        shaped = self.ASK + '\n\n**Detail**\nSteps:\n1. fetch\n2. bump'
+        self.assertEqual(self.read(shaped, '1. yes'), 'yes')
+        self.assertIsNone(self.read(self.ASK + '\n\n1. fetch\n2. bump', '1. yes'))
+
+    def test_every_text_block_of_the_turn_is_what_the_reply_answers(self):
+        def line(uuid, parent, kind, **rest):
+            return {'uuid': uuid, 'parentUuid': parent, 'type': kind, 'sessionId': 'c1', 'timestamp': '2026-01-05T09:00:00.000Z', **rest}
+        first = '**Needs you:**\n1. Merge the docs change: yes merges it.'
+        rows = [line('h0', None, 'user', origin={'kind': 'human'}, message={'content': 'go'}),
+                line('a1', 'h0', 'assistant', message={'content': [{'type': 'text', 'text': first}]}),
+                line('a2', 'a1', 'assistant', message={'content': [{'type': 'tool_use', 'name': 'Bash', 'input': {}}]}),
+                line('r1', 'a2', 'user', message={'content': [{'type': 'tool_result', 'content': 'ok'}]}),
+                line('a3', 'r1', 'assistant', message={'content': [{'type': 'text', 'text': self.ASK}]}),
+                line('h1', 'a3', 'user', origin={'kind': 'human'}, message={'content': '1. Yes'})]
+        self.assertIsNotNone(self.write(*rows))
+        self.assertIsNone(self.write(*rows[:1], *rows[2:]))
 
     def test_a_later_no_naming_the_file_decides_over_the_numbered_yes(self):
         self.assertIn('is a no', self.write(('agent-said', self.ASK), ('human', '1. Yes'), ('human', 'hold workspace.yaml')))
