@@ -103,13 +103,15 @@ name does not say its effect is made strong by listing its name under `strong_ga
   answer `N. yes` to item N of a "Needs you" list. That answer counts only when all of these hold:
   - The list is in the text the turn ended on, the message the reply links to in the transcript, and it is the turn's only
     "Needs you" header.
-  - The list is tight: `1. `, `2. `, ... at the margin right under the header, numbered from 1 with nothing between them, and
+  - The list is tight: `1. `, `2. `, ... at the margin under the header (blank lines before item 1 are fine), numbered from 1 with nothing between them, and
     no numbered line on the header line, above it, or below the list before the next labelled block.
   - Item N is written exactly ``N. Change `<file>`: <what changes>``, the file as the gate names it (`workspace.yaml`,
     `slots/`, `skills/<name>`) or a path in it with no `..`, in backticks. No other wording asks for a control file: free text cannot
     tell the file being changed from the file being mentioned.
   - The item names no other control file or skill, and holds no link target or tag.
-  - No numbered line appears earlier in the turn, and the transcript links every line of it: a gap reads no ask.
+  - No numbered line appears earlier in the turn or in a recap the runtime showed after it, and the transcript links
+    every line of it: a gap reads no ask. A reply the Stop hook sent back and the assistant rewrote counts as rewritten
+    when the draft's item N was the same item.
   - The reply is a plain short yes to that item, given once, and is the last thing the approver typed, a message queued
     while the assistant worked included. Any other answer to
     it, with a condition, a refusal, a question or more than six words, is a no. A bare yes never counts.

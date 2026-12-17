@@ -7,7 +7,7 @@ was built from. Unless an entry says more, upgrading means setting `core_version
 ## [Unreleased]
 
 ### Added
-- A control-file change opens on the approver's short answer `N. yes` to item N of a tight numbered "Needs you" list (numbered from 1, nothing between the items) in the assistant's message the reply answers, when that item reads ``N. Change `<file>`: <what changes>`` for that one control file. In one long run the owner had to repeat 7 of 8 such approvals naming the file. A condition, refusal, question mark or long reply is not read as one, and an item naming two control files still needs the file named. The approve line records the item, and the push check re-reads it from the transcript. (new)
+- On storage: git, a control-file change opens on the approver's short answer `N. yes` to item N of a tight numbered "Needs you" list (numbered from 1, nothing between the items) in the assistant's message the reply answers, when that item reads ``N. Change `<file>`: <what changes>`` for that one control file. In one long run the owner had to repeat 7 of 8 such approvals naming the file. A condition, refusal, question mark or long reply is not read as one, and an item naming two control files still needs the file named. The approve line records the item, and the push check re-reads it from the transcript. (new)
 
 ## [0.9.2] - 2026-12-17
 

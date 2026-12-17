@@ -1101,8 +1101,8 @@ class NumberedYes(Case):
             self.assertIsNotNone(self.write(('agent-said', self.ASK), ('human', '1. Yes'), ('agent-said', again), ('human', later)), later)
 
     def test_a_transcript_that_does_not_link_a_reply_to_what_it_answers_reads_no_ask(self):
-        asked = {'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': self.ASK}]}}
-        reply = {'type': 'user', 'sessionId': 'c1', 'origin': {'kind': 'human'}, 'timestamp': '2026-01-05T09:00:00.000Z',
+        asked = {'uuid': None, 'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': self.ASK}]}}
+        reply = {'uuid': None, 'type': 'user', 'sessionId': 'c1', 'origin': {'kind': 'human'}, 'timestamp': '2026-01-05T09:00:00.000Z',
                  'message': {'content': '1. Yes'}}
         self.assertIsNotNone(self.write(asked, reply))
 
@@ -1211,7 +1211,7 @@ class NumberedYes(Case):
                 line('a3', 'p1', 'assistant', message={'content': [{'type': 'text', 'text': self.ASK}]}),
                 line('h1', 'a3', 'user', origin={'kind': 'human'}, message={'content': '1. Yes'})]
         self.assertIsNotNone(self.write(*rows))
-        self.assertEqual(approval.answered({'a3': ('assistant', 'zz', 'text')}, 'a3'), ('', ''))
+        self.assertEqual(approval.answered({'a3': ('assistant', 'zz', 'text')}, 'a3'), ('', '', ''))
 
     def test_a_path_that_climbs_out_with_dot_dot_asks_nothing(self):
         item = '**Needs you:**\n1. Change `slots/../workspace.yaml`: bump core_version. Yes bumps it.'
@@ -1222,6 +1222,36 @@ class NumberedYes(Case):
         record = {'type': 'custom', 'id': 'r9', 'parentId': None, 'timestamp': '2026-01-05T09:30:00.000Z',
                   'customType': approval.PI_TYPED, 'data': {'sha': approval.sha('wait, not yet')}}
         self.assertIsNotNone(self.write(('agent-said', self.ASK), ('human', '1. Yes'), record))
+
+    def test_a_message_enqueued_while_the_assistant_works_cancels_an_earlier_numbered_yes(self):
+        def enqueued(content):
+            return {'type': 'queue-operation', 'operation': 'enqueue', 'timestamp': '2026-01-05T09:30:00.000Z', 'content': content}
+        said = (('agent-said', self.ASK), ('human', '1. Yes'))
+        self.assertIsNotNone(self.write(*said, enqueued('1. no, wait')))
+        self.assertIsNotNone(self.write(*said, {'type': 'queue-operation', 'operation': 'enqueue', 'timestamp': '2026-01-05T09:30:00.000Z'}))
+        self.assertIsNone(self.write(*said, enqueued('<task-notification>\ndone</task-notification>')))
+
+    def test_a_reply_rewritten_on_the_stop_hooks_word_is_answered_as_rewritten(self):
+        def line(uuid, parent, kind, **rest):
+            return {'uuid': uuid, 'parentUuid': parent, 'type': kind, 'sessionId': 'c1', 'timestamp': '2026-01-05T09:00:00.000Z', **rest}
+        draft = self.ASK.replace('2. Merge the docs change.', '2. Should I merge?')
+        rows = [line('h0', None, 'user', origin={'kind': 'human'}, message={'content': 'go'}),
+                line('a1', 'h0', 'assistant', message={'content': [{'type': 'text', 'text': draft}]}),
+                line('f1', 'a1', 'user', isMeta=True, message={'content': 'Stop hook feedback:\nitem 2 asks a bare question'}),
+                line('a2', 'f1', 'assistant', message={'content': [{'type': 'text', 'text': self.ASK}]}),
+                line('h1', 'a2', 'user', origin={'kind': 'human'}, message={'content': '1. Yes'})]
+        self.assertIsNone(self.write(*rows))
+        other = draft.replace('1. Change `workspace.yaml`', '1. Merge the docs change. 3. Change `workspace.yaml`')
+        self.assertIsNotNone(self.write(rows[0], {**rows[1], 'message': {'content': [{'type': 'text', 'text': other}]}}, *rows[2:]))
+
+    def test_a_blank_line_between_the_header_and_the_list_is_allowed(self):
+        self.assertEqual(self.read(self.ASK.replace('**Needs you:**\n', '**Needs you:**\n\n'), '1. yes'), 'yes')
+
+    def test_a_recap_the_runtime_shows_with_its_own_numbers_rules_the_ask_out(self):
+        recap = {'type': 'system', 'subtype': 'away_summary', 'content': 'While you were away:\n1. tests passed\n2. pushed'}
+        self.assertIsNotNone(self.write(('agent-said', self.ASK), recap, ('human', '1. Yes')))
+        quiet = {'type': 'system', 'subtype': 'away_summary', 'content': 'While you were away the tests passed.'}
+        self.assertIsNone(self.write(('agent-said', self.ASK), quiet, ('human', '1. Yes')))
 
     def test_a_numbered_line_earlier_in_the_turn_rules_the_ask_out(self):
         def line(uuid, parent, kind, **rest):

@@ -69,7 +69,8 @@ unanswered ask is a no.
   `memory/shared/approval-gates.md`, `.claude/settings.json`, and everything under `slots/`, `agents/`,
   `findings/`, `.claude/hooks/`, `.claude/agents/` and `.claude/skills/`. They decide what the assistant may do. `modes/` is
   not on the list: working instructions are edited directly. The assistant writes a control file only on an
-  approver's yes that names it. A file at the workspace root is named by its name (`workspace.yaml`). The settings
+  approver's yes that names it, or, on storage: git, their `N. yes` to item N of a "Needs you" list written
+  ``N. Change `<file>`: <what changes>`` (`core/protocols/gates.md` has the exact rules). A file at the workspace root is named by its name (`workspace.yaml`). The settings
   file is named as `.claude/settings.json`. A control folder is named by its path with the slash (`slots/`,
   `agents/`, `findings/`, `.claude/hooks/`, `.claude/agents/`) or by the path of the file being changed. The folder's word alone
   does not count. A skill is named as `skills/<name>`.
@@ -109,7 +110,8 @@ the way Pi reads it before any of these checks.
 
 A standing grant is a written entry in `memory/shared/grants.md` that opens a gate later without a new yes.
 
-- An approver decides it. The assistant drafts it and writes it only on that approver's typed yes naming the file.
+- An approver decides it. The assistant drafts it and writes it only on that approver's typed yes naming the file, or
+  their `N. yes` to ``N. Change `<file>`: <what changes>`` on storage: git.
 - Gate, scope and holder are required. Target, ceiling, expiry and review date are optional.
 - The holder is a way of working (a kind of session such as `triage`), one session id, an agent's name, or `any`.
   A holder should not name a person. The code does not refuse it: a holder is matched against the git user name,

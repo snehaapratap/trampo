@@ -273,7 +273,7 @@ def typed(transcript):
             person = (kind == 'user' and (e.get('origin') or {}).get('kind') == 'human') or (
                 kind == 'message' and isinstance(msg, dict) and msg.get('role') == 'user')
             up = e.get('parentUuid') or e.get('logicalParentUuid') if 'uuid' in e else e.get('parentId')
-            chain[here] = ('pass' if runtime_line(e) else 'person' if person else kind, up, said)
+            chain[here] = (line_kind(e, person), up, said if said is not None else shown_text(e))
         if said is not None or kind in ('system', 'attachment') or e.get('isCompactSummary'):
             continue
         if kind == 'session' and isinstance(e.get('id'), str):
@@ -282,14 +282,31 @@ def typed(transcript):
             recorded[str(e['data'].get('sha'))] += 1
         elif kind == 'user' and (e.get('origin') or {}).get('kind') == 'human':
             out.append({'text': text_of(msg), 'at': when({'at': e.get('timestamp')}), 'stamp': e.get('timestamp'),
-                        'sitting': e.get('sessionId'), **dict(zip(('asked', 'earlier'), answered(chain, e.get('parentUuid'))))})
+                        'sitting': e.get('sessionId'), **dict(zip(('asked', 'earlier', 'drafts'), answered(chain, e.get('parentUuid'))))})
         elif kind == 'message' and isinstance(msg, dict) and msg.get('role') == 'user':
             text = text_of(msg)
             if recorded[sha(text)] > 0:
                 recorded[sha(text)] -= 1
                 out.append({'text': text, 'at': when({'at': e.get('timestamp')}), 'stamp': e.get('timestamp'), 'sitting': sitting,
-                            **dict(zip(('asked', 'earlier'), answered(chain, e.get('parentId'))))})
+                            **dict(zip(('asked', 'earlier', 'drafts'), answered(chain, e.get('parentId'))))})
     return out
+
+
+STOP_FEEDBACK = 'Stop hook feedback'
+
+
+def shown_text(e):
+    return str(e.get('content') or '') if e.get('type') == 'system' and e.get('subtype') == 'away_summary' else None
+
+
+def line_kind(e, person):
+    if person:
+        return 'person'
+    if e.get('type') == 'user' and e.get('isMeta') and text_of(e.get('message')).startswith(STOP_FEEDBACK):
+        return 'feedback'
+    if shown_text(e) is not None:
+        return 'shown'
+    return 'pass' if runtime_line(e) else e.get('type')
 
 
 def runtime_line(e):
@@ -303,25 +320,32 @@ def runtime_line(e):
 
 
 def answered(chain, parent):
-    """(the text the turn a typed line replies to ended on, the turn's earlier text back to the person's previous message):
-    the reply's parent past the runtime's own lines. ('', '') when the parent is anything else, such as a tool's result,
-    when a link leads to a line not in the transcript, or when the transcript links no lines, so a reply is never read
-    against an ask it may not have seen."""
-    texts, seen = [], set()
+    """(the text the turn a typed line replies to ended on, the rest of what the person saw in that turn, the drafts the
+    Stop hook sent back before it): read back from the reply's parent to the person's previous message, past the
+    runtime's own lines. A recap the runtime shows counts as seen. ('', '', '') when the parent is not the assistant's
+    text, when a link leads to a line not in the transcript, or when the transcript links no lines, so a reply is never
+    read against an ask it may not have seen."""
+    texts, seen, shown, drafts, redrafted = [], set(), [], [], False
     while parent is not None:
         if parent not in chain or parent in seen:
-            return '', ''
+            return '', '', ''
         seen.add(parent)
         kind, up, said = chain[parent]
         if kind == 'person':
             break
-        if kind != 'pass':
+        if kind == 'shown':
+            shown.append(said or '')
+        elif kind == 'feedback':
+            redrafted = True
+        elif kind != 'pass':
             if not texts and not said:
-                return '', ''
+                return '', '', ''
             if said:
-                texts.append(said)
+                (drafts if redrafted else texts).append(said)
         parent = up
-    return texts[0] if texts else '', '\n\n'.join(reversed(texts[1:]))
+    if not texts:
+        return '', '', ''
+    return texts[0], '\n\n'.join([*reversed(texts[1:]), *shown]), '\n\n'.join(reversed(drafts))
 
 
 def said_by_assistant(e):
@@ -358,6 +382,8 @@ def numbered_items(asked):
     if ANY_NUMBERED.search('\n'.join(lines[:at])) or re.search(r'\d[.)]', NEEDS_YOU.sub('', lines[at])):
         return {}
     items, i = {}, at + 1
+    while i < len(lines) and not lines[i].strip():
+        i += 1
     while i < len(lines) and lines[i].strip():
         m = NUMBERED_ITEM.match(lines[i])
         if not m or int(m.group(1)) != len(items) + 1:
@@ -399,6 +425,9 @@ def numbered(said, key):
         return None, ''
     answers = {int(m.group(1)): text[m.end():marks[i + 1].start() if i + 1 < len(marks) else len(text)]
                for i, m in enumerate(marks)}
+    drafts = [numbered_items(d) for d in re.split(r'\n\n(?=.*Needs\s+you)', str(said.get('drafts') or '')) if d.strip()]
+    if any(d.get(n) != items.get(n) for d in drafts for n in answers if d):
+        return None, ''
     found, given = (None, ''), Counter(int(m.group(1)) for m in marks)
     for n, item in items.items():
         if n not in answers or not asks_for(item, key):
@@ -503,13 +532,17 @@ NOBODY = ('nobody yet. A new workspace gets its approvers and its other control 
           'person to edit the file or type a command')
 
 
+# what the runtime queues on its own; a queued line with no content may be a person's, so it counts as one
+MACHINE_QUEUED = re.compile(r'\s*(?:<(?:task-notification|cross-session-message|wake)\b|\[Cross-session)')
+
+
 def queued_by_person(transcript):
     """When each message a person typed while the assistant worked was queued: Claude Code keeps those as attachments, not
     as typed lines, and a task's notice queued the same way is not a person's. Pi records every typed input when it is
-    typed, before its message is delivered."""
+    typed, before its message is delivered. Claude Code first writes a queued message as an enqueue line."""
     out = []
     for line in transcript.split('\n'):
-        if 'queued_command' not in line and PI_TYPED not in line:
+        if 'queued_command' not in line and PI_TYPED not in line and 'queue-operation' not in line:
             continue
         try:
             e = json.loads(line)
@@ -519,6 +552,9 @@ def queued_by_person(transcript):
         if isinstance(a, dict) and a.get('type') == 'queued_command' and (a.get('origin') or {}).get('kind') == 'human':
             out.append(a.get('timestamp') or e.get('timestamp'))
         elif isinstance(e, dict) and e.get('type') == 'custom' and e.get('customType') == PI_TYPED:
+            out.append(e.get('timestamp'))
+        elif isinstance(e, dict) and e.get('type') == 'queue-operation' and e.get('operation') == 'enqueue' \
+                and not MACHINE_QUEUED.match(str(e.get('content') or '')):
             out.append(e.get('timestamp'))
     return out
 

@@ -1,7 +1,7 @@
 # <team name>: team constitution
 
 The team's own rules, added to the core rules of the `trampo-core` plugin. A rule here can add to a core rule and
-never remove one. A control file: it changes on an approver's yes naming constitution.md, or their `N. yes` to a numbered ask for it.
+never remove one. A control file: it changes on an approver's yes naming constitution.md, or, on storage: git, their `N. yes` to a numbered ask written ``N. Change `constitution.md`: <what changes>``.
 
 - **Writing:** no em dashes, en dashes or other machine-written tells in prose (docs, commit messages, tracker and
   chat text); use a comma, colon or full stop instead. Example: "Deploy is paused: the check failed", not a dash.

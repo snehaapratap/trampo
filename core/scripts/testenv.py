@@ -91,7 +91,8 @@ def transcript(path, *lines):
     for n, line in enumerate(lines):
         stamp = f'2026-01-05T09:{n:02d}:00.000Z'
         if isinstance(line, dict):
-            out.append(line)
+            out.append(line if 'uuid' in line or 'id' in line or line.get('type') == 'queue-operation' else
+                       {'uuid': f'{sitting}-{n}', 'parentUuid': f'{sitting}-{n - 1}' if n else None, **line})
             continue
         elif line[0] == 'human':
             out.append({'type': 'user', 'sessionId': sitting, 'origin': {'kind': 'human'}, 'timestamp': stamp,

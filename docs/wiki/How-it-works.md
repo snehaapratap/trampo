@@ -42,8 +42,8 @@ The same steps in words:
    hook as one touch.
 5. **Gate.** A command the team listed as gated, or a change to a control file, waits for a person. The rule is:
    draft, show, wait.
-6. **Approval.** The gate opens on an approver's own typed yes naming the subject (for a control file, also a short
-   `1. yes` to a numbered "Needs you" item that names it and no other control file), on their bare yes through the
+6. **Approval.** The gate opens on an approver's own typed yes naming the subject (for a control file on storage: git,
+   also their `N. yes` to item N of a tight "Needs you" list written ``N. Change `<file>`: <what changes>``), on their bare yes through the
    ask slot, or on a standing grant. The hook writes the yes to the ledger. A yes with a condition is a new
    question. An unanswered ask is a no.
 7. **Close.** A session ends `done` only with how the goal was checked. A card session also needs a QA verdict:
