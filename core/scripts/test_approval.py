@@ -1115,6 +1115,34 @@ class NumberedYes(Case):
         text = '\n'.join(json.dumps(e) for e in (ask, other, mark, said))
         self.assertEqual(approval.typed(text)[0]['asked'], self.ASK)
 
+    def test_a_numbered_no_stays_a_no_after_the_person_types_something_else(self):
+        self.assertIsNotNone(self.write(('human', 'Approved workspace.yaml'), ('agent-said', self.ASK), ('human', '1. no'),
+                                        ('agent-said', 'Fine.'), ('human', 'carry on with the docs')))
+
+    def test_an_item_that_names_the_file_but_does_not_change_it_asks_nothing(self):
+        for item in ('Update the card to say workspace.yaml stays at 0.9.1', 'Add a note that workspace.yaml is fine'):
+            self.assertIsNone(self.read(f'**Needs you:**\n1. {item}', '1. yes'), item)
+        for item in ('Add Sam to workspace.yaml', 'Turn replay on in workspace.yaml', 'Edit workspace.yaml to pin 0.9.2'):
+            self.assertEqual(self.read(f'**Needs you:**\n1. {item}: yes does it, no leaves it.', '1. yes'), 'yes', item)
+
+    def test_an_item_answered_twice_in_one_reply_is_a_no(self):
+        self.assertEqual(self.read(self.ASK, '1. no 1. yes'), 'no')
+
+    def test_a_numbered_list_above_the_header_rules_the_ask_out(self):
+        self.assertIsNone(self.read('1. Merge the docs PR\n\n' + self.ASK, '1. yes'))
+
+    def test_a_reply_after_an_idle_compaction_is_read_against_the_ask_before_it(self):
+        def line(uuid, parent, kind, **rest):
+            return {'uuid': uuid, 'parentUuid': parent, 'type': kind, 'sessionId': 'c1', 'timestamp': '2026-01-05T09:00:00.000Z', **rest}
+        rows = [line('a1', None, 'assistant', message={'content': [{'type': 'text', 'text': self.ASK}]}),
+                line('s1', 'a1', 'system', subtype='turn_duration'), line('s2', 's1', 'system', subtype='compact_boundary'),
+                line('c1', 's2', 'user', isCompactSummary=True, message={'content': 'summary'}),
+                line('t1', 'c1', 'attachment', attachment={'type': 'model'}), line('s3', 't1', 'system', subtype='informational'),
+                line('h1', 's3', 'user', origin={'kind': 'human'}, message={'content': '1. Yes'})]
+        self.assertIsNone(self.write(*rows))
+        queued = line('q1', 'a1', 'attachment', attachment={'type': 'queued_command', 'prompt': 'x'})
+        self.assertIsNotNone(self.write(rows[0], queued, line('h2', 'q1', 'user', origin={'kind': 'human'}, message={'content': '1. Yes'})))
+
     def test_a_later_no_naming_the_file_decides_over_the_numbered_yes(self):
         self.assertIn('is a no', self.write(('agent-said', self.ASK), ('human', '1. Yes'), ('human', 'hold workspace.yaml')))
 

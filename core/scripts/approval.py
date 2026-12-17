@@ -261,7 +261,7 @@ def typed(transcript):
     out, sitting, recorded, chain = [], None, Counter(), {}
     for line in transcript.split('\n'):
         if '"user"' not in line and '"session"' not in line and PI_TYPED not in line and '"assistant"' not in line \
-                and '"system"' not in line:
+                and '"system"' not in line and '"attachment"' not in line:
             continue
         try:
             e = json.loads(line)
@@ -273,8 +273,8 @@ def typed(transcript):
         said = said_by_assistant(e)
         here = e.get('uuid') if 'uuid' in e else e.get('id') if kind != 'session' else None
         if isinstance(here, str):
-            chain[here] = (kind, e.get('parentUuid', e.get('parentId')), said)
-        if said is not None or kind == 'system':
+            chain[here] = ('pass' if runtime_line(e) else kind, e.get('parentUuid', e.get('parentId')), said)
+        if said is not None or kind in ('system', 'attachment') or e.get('isCompactSummary'):
             continue
         if kind == 'session' and isinstance(e.get('id'), str):
             sitting = e['id']
@@ -292,15 +292,24 @@ def typed(transcript):
     return out
 
 
+def runtime_line(e):
+    """Whether a transcript line is the runtime's own, which a reply's link passes through to reach what it answers: its
+    system lines, Pi's typed record, the context it attaches after a compaction, and the compaction's summary. A queued
+    message is not one: it was typed while the assistant worked, so what it answers cannot be told."""
+    kind = e.get('type')
+    attached = (e.get('attachment') or {}).get('type') if isinstance(e.get('attachment'), dict) else None
+    return kind in ('system', 'custom') or (kind == 'attachment' and attached != 'queued_command') \
+        or (kind == 'user' and e.get('isCompactSummary') is True)
+
+
 def answered(chain, parent):
-    """The text of the assistant line a typed line replies to: its parent, past the runtime's own system lines and Pi's
-    typed record. '' when the parent is anything else, such as a tool's result, or the transcript links no lines, so a
+    """The text of the assistant line a typed line replies to: its parent, past the runtime's own lines. '' when the parent is anything else, such as a tool's result, or the transcript links no lines, so a
     reply is never read against an ask it may not have seen."""
     seen = set()
     while parent in chain and parent not in seen:
         seen.add(parent)
         kind, up, said = chain[parent]
-        if kind not in ('system', 'custom'):
+        if kind != 'pass':
             return said or ''
         parent = up
     return ''
@@ -329,11 +338,13 @@ LEAVES_ALONE = re.compile(r"\b(?:no|not|don'?t|never|without|untouched|unchanged
 
 def numbered_items(asked):
     """{number: item} when the "Needs you" header is followed by a tight list, one `N. ` line at the margin for each item,
-    numbered 1, 2, 3 with nothing between them, and no other numbered line anywhere after it; {} otherwise. Any other
+    numbered 1, 2, 3 with nothing between them, and no other numbered line anywhere in the message; {} otherwise. Any other
     shape can render with numbers or items the person sees differently, so it asks nothing."""
     lines = (asked or '').split('\n')
     at = next((i for i, l in enumerate(lines) if NEEDS_YOU.search(l)), None)
     if at is None:
+        return {}
+    if ANY_NUMBERED.search('\n'.join(lines[:at])):
         return {}
     items, i = {}, at + 1
     while i < len(lines) and lines[i].strip():
@@ -353,13 +364,17 @@ SKILL_MENTION = re.compile(r'(?<![\w-])skills/([a-z0-9][a-z0-9-]*)', re.I)
 
 
 def asks_for(item, key):
-    """Whether the item's request, the part before its first colon or line end, opens with a change and names this control
-    file, and the item names no other control file or skill anywhere."""
+    """Whether the item's request, the part before its first colon or line end, opens with a change whose object is this
+    control file, right after the verb or at the end of the request after in, to, into or of, and the item names no other
+    control file or skill anywhere."""
     lead = re.split(r':\s|\n', item, maxsplit=1)[0]
     others = [k for k in control_keys() if k != key and names(item, k)]
     others += [m for m in SKILL_MENTION.findall(item) if f'skills/{m}'.casefold() != key.casefold()]
-    return not HIDDEN.search(item) and bool(CHANGE_VERB.match(lead)) and names(lead, key) and not LEAVES_ALONE.search(lead) \
-        and not others
+    verb = CHANGE_VERB.match(lead)
+    target = verb and re.match(r'\s*(\S+)', lead[verb.end():])
+    place = re.search(r'\b(?:in|to|into|of)\s+(\S+?)\W*$', lead)
+    changed = bool(target and names(target.group(1), key)) or bool(place and names(place.group(1), key))
+    return not HIDDEN.search(item) and bool(verb) and changed and not LEAVES_ALONE.search(lead) and not others
 
 
 def numbered(said, key):
@@ -373,10 +388,12 @@ def numbered(said, key):
         return None, ''
     answers = {int(m.group(1)): text[m.end():marks[i + 1].start() if i + 1 < len(marks) else len(text)]
                for i, m in enumerate(marks)}
-    found = None, ''
+    found, given = (None, ''), Counter(int(m.group(1)) for m in marks)
     for n, item in items.items():
         if n not in answers or not asks_for(item, key):
             continue
+        if given[n] > 1:
+            return 'no', item
         reply = answers[n]
         words = WORD.findall(reply.lower())
         plain = bool(words) and len(words) <= SHORT_ANSWER and '?' not in reply and not NO.search(reply) \
@@ -489,8 +506,9 @@ def decide(ws, key, transcript, text='', cfg=None, also=(), since=0, action=(), 
     me = common.identity(ws)
     mine = any(same(me, a) for a in approvers)
     written = typed(transcript)
-    read = [(t, reading(t, key, numbered_ok and i == len(written) - 1, also if i >= since else (), action))
-            for i, t in enumerate(written)]
+    read = [(t, reading(t, key, numbered_ok, also if i >= since else (), action)) for i, t in enumerate(written)]
+    # a numbered yes answers one ask, so it stands only while nothing was typed after it; a numbered no stands as any no does
+    read = [(t, (None, '') if item and v == 'yes' and i < len(written) - 1 else (v, item)) for i, (t, (v, item)) in enumerate(read)]
     said = [{**t, 'yes': v == 'yes', 'item': item, 'who': me or 'the person here', 'via': 'typed'} for t, (v, item) in read if v]
     # an untimed typed line cannot be placed against a bridge reply, so it is placed where it fails closed
     said = [t if t['at'] else {**t, 'at': 0 if t['yes'] else float('inf')} for t in said]
