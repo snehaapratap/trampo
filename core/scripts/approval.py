@@ -323,25 +323,27 @@ def control_keys():
     return [f if f.startswith('.') else Path(f).name for f in CONTROL_FILES] + [d + '/' for d in CONTROL_DIRS]
 
 
-NUMBERED_ITEM = re.compile(r'^(\d{1,2})[.)][ \t]+(.*)$')
+NUMBERED_ITEM = re.compile(r'^(\d{1,2})\.[ \t]+(\S.*)$')
+ANY_NUMBERED = re.compile(r'(?m)^\s*\d{1,2}[.)]\s')
 LEAVES_ALONE = re.compile(r"\b(?:no|not|don'?t|never|without|untouched|unchanged|alone|leaves?|keeps?)\b", re.I)
 
 
 def numbered_items(asked):
-    """{printed number: item text} of the numbered list in a "Needs you" block. Only lines that open at the margin with a
-    number are items; an indented or bulleted line below one belongs to it."""
-    block = needs_you_block(asked or '') or ''
-    items, at = {}, None
-    for line in block.split('\n')[1:]:
-        m = NUMBERED_ITEM.match(line)
-        if m:
-            if at is not None and int(m.group(1)) <= at:
-                break
-            at = int(m.group(1))
-            items[at] = m.group(2)
-        elif at is not None and line.strip():
-            items[at] += '\n' + line.strip()
-    return items
+    """{number: item} when the "Needs you" header is followed by a tight list, one `N. ` line at the margin for each item,
+    numbered 1, 2, 3 with nothing between them, and no other numbered line anywhere after it; {} otherwise. Any other
+    shape can render with numbers or items the person sees differently, so it asks nothing."""
+    lines = (asked or '').split('\n')
+    at = next((i for i, l in enumerate(lines) if NEEDS_YOU.search(l)), None)
+    if at is None:
+        return {}
+    items, i = {}, at + 1
+    while i < len(lines) and lines[i].strip():
+        m = NUMBERED_ITEM.match(lines[i])
+        if not m or int(m.group(1)) != len(items) + 1:
+            return {}
+        items[len(items) + 1] = m.group(2)
+        i += 1
+    return {} if ANY_NUMBERED.search('\n'.join(lines[i:])) else items
 
 
 CHANGE_VERB = re.compile(r'^\W*(?:set|add|change|bump|edit|update|write|remove|delete|replace|turn|apply|raise|lower|enable|'
@@ -368,7 +370,7 @@ def numbered(said, key):
     if marks and text[:marks[0].start()].strip(' ,.;'):
         return None, ''
     answers = {int(m.group(1)): text[m.end():marks[i + 1].start() if i + 1 < len(marks) else len(text)]
-               for i, m in enumerate(marks)} if marks else ({next(iter(items)): text} if len(items) == 1 else {})
+               for i, m in enumerate(marks)}
     found = None, ''
     for n, item in items.items():
         if n not in answers or not asks_for(item, key):

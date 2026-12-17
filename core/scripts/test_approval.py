@@ -990,9 +990,10 @@ class NumberedYes(Case):
         self.assertIsNone(self.write(('agent-said', self.ASK), ('human', '2. approved 1. ok')))
         self.assertIsNotNone(self.write(('agent-said', self.ASK), ('human', '1. no 2. yes')))
 
-    def test_a_bare_yes_answers_an_ask_of_one_item_only(self):
+    def test_a_bare_yes_never_counts_and_a_numbered_one_does_for_one_item(self):
         one = '**Needs you:**\n1. Turn replay on in workspace.yaml: yes lets a second agent verify flows, no keeps them drafts.'
-        self.assertIsNone(self.write(('agent-said', one), ('human', 'Approved')))
+        self.assertIsNotNone(self.write(('agent-said', one), ('human', 'Approved')))
+        self.assertIsNone(self.write(('agent-said', one), ('human', '1. Approved')))
         self.assertIsNotNone(self.write(('agent-said', self.ASK), ('human', 'yes')))
 
     def test_a_yes_to_another_item_or_an_item_naming_two_control_files_does_not_count(self):
@@ -1028,12 +1029,12 @@ class NumberedYes(Case):
         self.assertIsNone(self.read('**Needs you:** nothing\n\nI read workspace.yaml and core_version is 0.9.1.', 'ok'))
         self.assertIsNone(self.read('**Needs you:** set core_version in workspace.yaml.', 'yes'))
 
-    def test_an_answer_goes_to_the_item_printed_with_its_number_and_sub_bullets_are_part_of_their_item(self):
+    def test_a_sub_bullet_or_a_list_not_starting_at_one_asks_nothing(self):
         nested = '**Needs you:**\n1. Merge the docs change\n   - it leaves workspace.yaml alone\n2. Rename the card'
         self.assertIsNone(self.read(nested, '2. yes'))
         shifted = '**Needs you:**\n2. Bump core_version in workspace.yaml: yes bumps it, no keeps it.\n3. Merge docs'
         self.assertIsNone(self.read(shifted, '1. yes'))
-        self.assertEqual(self.read(shifted, '2. yes'), 'yes')
+        self.assertIsNone(self.read(shifted, '2. yes'))
 
     def test_any_answer_to_the_item_that_is_not_a_plain_yes_is_a_no(self):
         for reply in ('1. nope', '1. n', '1. decline', '1. cancel', '1. nah', '1. B'):
@@ -1077,6 +1078,16 @@ class NumberedYes(Case):
         other = line('a0', None, 'assistant', message={'content': [{'type': 'text', 'text': 'Working on it.'}]})
         late = line('h2', 'a0', 'user', origin={'kind': 'human'}, message={'content': '1. Yes'})
         self.assertIsNotNone(self.write(other, asked, late))
+
+    def test_only_a_tight_list_numbered_from_one_is_read(self):
+        gap = '**Needs you:**\n1. Merge the docs change\n3. Bump core_version in workspace.yaml: yes bumps it.\n4. Rename the card'
+        self.assertIsNone(self.read(gap, '3. yes'))
+        loose = ('**Needs you:**\n1. Set core_version to 0.9.2 in workspace.yaml: yes applies it.\n\n   Why: the plugin is at 0.9.2.'
+                 '\n\n2. Merge the docs change: yes merges it.')
+        self.assertIsNone(self.read(loose, '1. yes'))
+        bulleted = '**Needs you:**\n1. Bump core_version in workspace.yaml: yes bumps it.\n- Also: should the release go out today?'
+        self.assertIsNone(self.read(bulleted, '1. yes'))
+        self.assertIsNone(self.read(self.ASK + '\n\n**Detail**\n1. a later numbered line', '1. yes'))
 
     def test_a_later_no_naming_the_file_decides_over_the_numbered_yes(self):
         self.assertIn('is a no', self.write(('agent-said', self.ASK), ('human', '1. Yes'), ('human', 'hold workspace.yaml')))
