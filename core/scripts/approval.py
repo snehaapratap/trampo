@@ -260,9 +260,6 @@ def typed(transcript):
     where the extension recorded the typed input it came from, once for each record."""
     out, sitting, recorded, chain = [], None, Counter(), {}
     for line in transcript.split('\n'):
-        if '"user"' not in line and '"session"' not in line and PI_TYPED not in line and '"assistant"' not in line \
-                and '"system"' not in line and '"attachment"' not in line:
-            continue
         try:
             e = json.loads(line)
         except ValueError:
@@ -307,10 +304,13 @@ def runtime_line(e):
 
 def answered(chain, parent):
     """(the text the turn a typed line replies to ended on, the turn's earlier text back to the person's previous message):
-    the reply's parent past the runtime's own lines. ('', '') when the parent is anything else, such as a
-    tool's result, or the transcript links no lines, so a reply is never read against an ask it may not have seen."""
+    the reply's parent past the runtime's own lines. ('', '') when the parent is anything else, such as a tool's result,
+    when a link leads to a line not in the transcript, or when the transcript links no lines, so a reply is never read
+    against an ask it may not have seen."""
     texts, seen = [], set()
-    while parent in chain and parent not in seen:
+    while parent is not None:
+        if parent not in chain or parent in seen:
+            return '', ''
         seen.add(parent)
         kind, up, said = chain[parent]
         if kind == 'person':
@@ -379,7 +379,7 @@ def asks_for(item, key):
     """Whether the item is `Change `<path>`: <what changes>` for this key, as the gate names it or as a path whose control
     label it is, and names no other control file or skill and no hidden text."""
     m = CHANGE_ITEM.match(item)
-    if not m or key.casefold() not in (m.group(1).casefold(), str(control_label(m.group(1))).casefold()) or HIDDEN.search(item):
+    if not m or '..' in m.group(1).split('/') or m.group(1).startswith('/') or key.casefold() not in (m.group(1).casefold(), str(control_label(m.group(1))).casefold()) or HIDDEN.search(item):
         return False
     rest = item[m.end() - 1:]
     others = [k for k in control_keys() if k != key and names(rest, k)]
@@ -504,11 +504,12 @@ NOBODY = ('nobody yet. A new workspace gets its approvers and its other control 
 
 
 def queued_by_person(transcript):
-    """When each message a person typed while the assistant worked was queued: the runtime keeps those as attachments, not
-    as typed lines. A task's notice is queued the same way and is not a person's."""
+    """When each message a person typed while the assistant worked was queued: Claude Code keeps those as attachments, not
+    as typed lines, and a task's notice queued the same way is not a person's. Pi records every typed input when it is
+    typed, before its message is delivered."""
     out = []
     for line in transcript.split('\n'):
-        if 'queued_command' not in line:
+        if 'queued_command' not in line and PI_TYPED not in line:
             continue
         try:
             e = json.loads(line)
@@ -517,6 +518,8 @@ def queued_by_person(transcript):
         a = e.get('attachment') if isinstance(e, dict) else None
         if isinstance(a, dict) and a.get('type') == 'queued_command' and (a.get('origin') or {}).get('kind') == 'human':
             out.append(a.get('timestamp') or e.get('timestamp'))
+        elif isinstance(e, dict) and e.get('type') == 'custom' and e.get('customType') == PI_TYPED:
+            out.append(e.get('timestamp'))
     return out
 
 

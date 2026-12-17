@@ -1169,7 +1169,7 @@ class NumberedYes(Case):
                 line('a3', 'r1', 'assistant', message={'content': [{'type': 'text', 'text': self.ASK}]}),
                 line('h1', 'a3', 'user', origin={'kind': 'human'}, message={'content': '1. Yes'})]
         self.assertIsNotNone(self.write(*rows))
-        self.assertIsNone(self.write(*rows[:1], *rows[2:]))
+        self.assertIsNone(self.write(rows[0], {**rows[2], 'parentUuid': 'h0'}, *rows[3:]))
 
     def test_a_later_no_naming_the_file_decides_over_the_numbered_yes(self):
         self.assertIn('is a no', self.write(('agent-said', self.ASK), ('human', '1. Yes'), ('human', 'hold workspace.yaml')))
@@ -1201,6 +1201,27 @@ class NumberedYes(Case):
         said = (('agent-said', self.ASK), ('human', '1. Yes'))
         self.assertIsNotNone(self.write(*said, queued('wait, not yet', 'human')))
         self.assertIsNone(self.write(*said, queued('<task-notification>done</task-notification>', 'task')))
+
+    def test_a_gap_in_the_reply_chain_reads_no_ask(self):
+        def line(uuid, parent, kind, **rest):
+            return {'uuid': uuid, 'parentUuid': parent, 'type': kind, 'sessionId': 'c1', 'timestamp': '2026-01-05T09:00:00.000Z', **rest}
+        rows = [line('h0', None, 'user', origin={'kind': 'human'}, message={'content': 'go'}),
+                line('a1', 'h0', 'assistant', message={'content': [{'type': 'text', 'text': '1. Delete the stale branch'}]}),
+                {'uuid': 'p1', 'parentUuid': 'a1', 'type': 'progress'},
+                line('a3', 'p1', 'assistant', message={'content': [{'type': 'text', 'text': self.ASK}]}),
+                line('h1', 'a3', 'user', origin={'kind': 'human'}, message={'content': '1. Yes'})]
+        self.assertIsNotNone(self.write(*rows))
+        self.assertEqual(approval.answered({'a3': ('assistant', 'zz', 'text')}, 'a3'), ('', ''))
+
+    def test_a_path_that_climbs_out_with_dot_dot_asks_nothing(self):
+        item = '**Needs you:**\n1. Change `slots/../workspace.yaml`: bump core_version. Yes bumps it.'
+        for key in ('slots/', 'workspace.yaml'):
+            self.assertIsNone(approval.numbered({'text': '1. yes', 'asked': item}, key)[0], key)
+
+    def test_a_pi_record_typed_after_the_yes_cancels_it(self):
+        record = {'type': 'custom', 'id': 'r9', 'parentId': None, 'timestamp': '2026-01-05T09:30:00.000Z',
+                  'customType': approval.PI_TYPED, 'data': {'sha': approval.sha('wait, not yet')}}
+        self.assertIsNotNone(self.write(('agent-said', self.ASK), ('human', '1. Yes'), record))
 
     def test_a_numbered_line_earlier_in_the_turn_rules_the_ask_out(self):
         def line(uuid, parent, kind, **rest):
