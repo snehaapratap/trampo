@@ -102,7 +102,8 @@ name does not say its effect is made strong by listing its name under `strong_ga
 - **storage: git.** The edit waits for an approver's yes naming the file (`workspace.yaml`, `.claude/settings.json`), or their short
   answer `N. yes` to item N of a tight "Needs you" list in the assistant's message the reply answers (its parent in the
   transcript): lines `1. `, `2. `, ... at the margin right under the header, numbered from 1 with nothing between them, and
-  no other numbered line after them. Any other shape asks nothing, and a bare yes never counts. The item's request, up to
+  no other numbered line after them. Any other shape asks nothing, an item holding a link target or a tag asks nothing, and a bare yes never counts. The
+  numbered yes stands only while it is the last thing the approver typed. The item's request, up to
   its first colon, opens with a change (set, add, bump and the like) and names that file, and the item names no other
   control file or skill. Any other answer to that item, a condition, a refusal, a question or more than six words, is a no.
   The approve line records the item it answered, and the push check reads the reply against that same item. A folder is named with its slash (`slots/`, `agents/`,

@@ -92,6 +92,7 @@ def transcript(path, *lines):
         stamp = f'2026-01-05T09:{n:02d}:00.000Z'
         if isinstance(line, dict):
             out.append(line)
+            continue
         elif line[0] == 'human':
             out.append({'type': 'user', 'sessionId': sitting, 'origin': {'kind': 'human'}, 'timestamp': stamp,
                         'message': {'content': line[1]}})
@@ -103,6 +104,8 @@ def transcript(path, *lines):
                 {'type': 'tool_use', 'name': 'Write', 'input': {'file_path': str(line[1])}}]}})
         else:
             out.append({'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': line[1]}]}})
+        # each line replies to the one before it, as the runtime links them
+        out[-1] = {'uuid': f'{sitting}-{n}', 'parentUuid': f'{sitting}-{n - 1}' if n else None, **out[-1]}
     Path(path).write_text(''.join(json.dumps(l) + '\n' for l in out))
     return str(path)
 

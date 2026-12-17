@@ -1089,6 +1089,32 @@ class NumberedYes(Case):
         self.assertIsNone(self.read(bulleted, '1. yes'))
         self.assertIsNone(self.read(self.ASK + '\n\n**Detail**\n1. a later numbered line', '1. yes'))
 
+    def test_a_file_named_only_where_the_person_cannot_see_it_asks_nothing(self):
+        for item in ('[Set the release note](workspace.yaml): yes publishes it.',
+                     'Set the release note<!-- workspace.yaml -->: yes publishes it.',
+                     'Set the release note <span hidden>workspace.yaml</span>: yes publishes it.'):
+            self.assertIsNone(self.read(f'**Needs you:**\n1. {item}', '1. yes'), item)
+
+    def test_a_numbered_yes_counts_only_while_it_is_the_last_thing_the_person_typed(self):
+        again = '**Needs you:**\n1. Set core_version to 0.9.3 in workspace.yaml: yes applies it, no keeps 0.9.2.'
+        for later in ('No, stop', 'hmm, let me think'):
+            self.assertIsNotNone(self.write(('agent-said', self.ASK), ('human', '1. Yes'), ('agent-said', again), ('human', later)), later)
+
+    def test_a_transcript_that_does_not_link_a_reply_to_what_it_answers_reads_no_ask(self):
+        asked = {'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': self.ASK}]}}
+        reply = {'type': 'user', 'sessionId': 'c1', 'origin': {'kind': 'human'}, 'timestamp': '2026-01-05T09:00:00.000Z',
+                 'message': {'content': '1. Yes'}}
+        self.assertIsNotNone(self.write(asked, reply))
+
+    def test_a_pi_reply_is_read_against_its_parent_past_the_typed_record(self):
+        ask = {'type': 'message', 'id': 'a1', 'parentId': None, 'message': {'role': 'assistant', 'content': [{'type': 'text', 'text': self.ASK}]}}
+        other = {'type': 'message', 'id': 'a2', 'parentId': None, 'message': {'role': 'assistant', 'content': [{'type': 'text', 'text': 'Merged.'}]}}
+        mark = {'type': 'custom', 'id': 'r1', 'parentId': 'a1', 'customType': approval.PI_TYPED, 'data': {'sha': approval.sha('1. yes')}}
+        said = {'type': 'message', 'id': 'u1', 'parentId': 'r1', 'timestamp': '2026-01-05T09:00:00.000Z',
+                'message': {'role': 'user', 'content': '1. yes'}}
+        text = '\n'.join(json.dumps(e) for e in (ask, other, mark, said))
+        self.assertEqual(approval.typed(text)[0]['asked'], self.ASK)
+
     def test_a_later_no_naming_the_file_decides_over_the_numbered_yes(self):
         self.assertIn('is a no', self.write(('agent-said', self.ASK), ('human', '1. Yes'), ('human', 'hold workspace.yaml')))
 

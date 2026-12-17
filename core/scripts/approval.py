@@ -258,7 +258,7 @@ def typed(transcript):
     a message from another agent, a notification or the assistant's own words never count. A Pi transcript marks
     nothing: it stores a prompt template and a message an extension sent as the user's, so a Pi message counts only
     where the extension recorded the typed input it came from, once for each record."""
-    out, sitting, recorded, asked, chain = [], None, Counter(), '', {}
+    out, sitting, recorded, chain = [], None, Counter(), {}
     for line in transcript.split('\n'):
         if '"user"' not in line and '"session"' not in line and PI_TYPED not in line and '"assistant"' not in line \
                 and '"system"' not in line:
@@ -271,12 +271,10 @@ def typed(transcript):
             continue
         kind, msg = e.get('type'), e.get('message')
         said = said_by_assistant(e)
-        if isinstance(e.get('uuid'), str):
-            chain[e['uuid']] = (kind, e.get('parentUuid'), said)
-        if said is not None:
-            asked = said or asked
-            continue
-        if kind == 'system':
+        here = e.get('uuid') if 'uuid' in e else e.get('id') if kind != 'session' else None
+        if isinstance(here, str):
+            chain[here] = (kind, e.get('parentUuid', e.get('parentId')), said)
+        if said is not None or kind == 'system':
             continue
         if kind == 'session' and isinstance(e.get('id'), str):
             sitting = e['id']
@@ -284,24 +282,25 @@ def typed(transcript):
             recorded[str(e['data'].get('sha'))] += 1
         elif kind == 'user' and (e.get('origin') or {}).get('kind') == 'human':
             out.append({'text': text_of(msg), 'at': when({'at': e.get('timestamp')}), 'stamp': e.get('timestamp'),
-                        'sitting': e.get('sessionId'), 'asked': answered(chain, e.get('parentUuid')) if chain else asked})
+                        'sitting': e.get('sessionId'), 'asked': answered(chain, e.get('parentUuid'))})
         elif kind == 'message' and isinstance(msg, dict) and msg.get('role') == 'user':
             text = text_of(msg)
             if recorded[sha(text)] > 0:
                 recorded[sha(text)] -= 1
                 out.append({'text': text, 'at': when({'at': e.get('timestamp')}), 'stamp': e.get('timestamp'), 'sitting': sitting,
-                            'asked': asked})
+                            'asked': answered(chain, e.get('parentId'))})
     return out
 
 
 def answered(chain, parent):
-    """The text of the assistant line a typed line replies to: its parent, past the runtime's own system lines. '' when the
-    parent is anything else, such as a tool's result, so a reply is never read against an ask it may not have seen."""
+    """The text of the assistant line a typed line replies to: its parent, past the runtime's own system lines and Pi's
+    typed record. '' when the parent is anything else, such as a tool's result, or the transcript links no lines, so a
+    reply is never read against an ask it may not have seen."""
     seen = set()
     while parent in chain and parent not in seen:
         seen.add(parent)
         kind, up, said = chain[parent]
-        if kind != 'system':
+        if kind not in ('system', 'custom'):
             return said or ''
         parent = up
     return ''
@@ -348,6 +347,8 @@ def numbered_items(asked):
 
 CHANGE_VERB = re.compile(r'^\W*(?:set|add|change|bump|edit|update|write|remove|delete|replace|turn|apply|raise|lower|enable|'
                          r'disable|switch|move|rename|drop|pin)\b', re.I)
+# a link target, a comment or a tag can hold a name that never shows when the list renders
+HIDDEN = re.compile(r'\]\(|<')
 SKILL_MENTION = re.compile(r'(?<![\w-])skills/([a-z0-9][a-z0-9-]*)', re.I)
 
 
@@ -357,7 +358,8 @@ def asks_for(item, key):
     lead = re.split(r':\s|\n', item, maxsplit=1)[0]
     others = [k for k in control_keys() if k != key and names(item, k)]
     others += [m for m in SKILL_MENTION.findall(item) if f'skills/{m}'.casefold() != key.casefold()]
-    return bool(CHANGE_VERB.match(lead)) and names(lead, key) and not LEAVES_ALONE.search(lead) and not others
+    return not HIDDEN.search(item) and bool(CHANGE_VERB.match(lead)) and names(lead, key) and not LEAVES_ALONE.search(lead) \
+        and not others
 
 
 def numbered(said, key):
@@ -486,7 +488,9 @@ def decide(ws, key, transcript, text='', cfg=None, also=(), since=0, action=(), 
     approvers = listed(cfg if cfg is not None else approved_config(ws), 'approvers')
     me = common.identity(ws)
     mine = any(same(me, a) for a in approvers)
-    read = [(t, reading(t, key, numbered_ok, also if i >= since else (), action)) for i, t in enumerate(typed(transcript))]
+    written = typed(transcript)
+    read = [(t, reading(t, key, numbered_ok and i == len(written) - 1, also if i >= since else (), action))
+            for i, t in enumerate(written)]
     said = [{**t, 'yes': v == 'yes', 'item': item, 'who': me or 'the person here', 'via': 'typed'} for t, (v, item) in read if v]
     # an untimed typed line cannot be placed against a bridge reply, so it is placed where it fails closed
     said = [t if t['at'] else {**t, 'at': 0 if t['yes'] else float('inf')} for t in said]
