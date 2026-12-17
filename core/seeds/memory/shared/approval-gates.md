@@ -72,7 +72,7 @@ The settings, this file, the grants, the constitution, the slots, and the hook a
 assistant may do. Approving, granting and changing any of them can never be opened by a standing grant.
 
 **How to apply:** propose the change, show it, and wait for a yes that names the file, or ask it as item N of the "Needs you"
-list in the text your turn ends on, written exactly `N. Change \`<file>\`: <what changes>`: the approver's `N. yes` to it
+list in the text your turn ends on, written exactly ``N. Change `<file>`: <what changes>``, and the approver's `N. yes` to it
 counts. A folder is named with
 its slash (`slots/`, `agents/`) or by the file's path, and the settings as `.claude/settings.json`: an everyday word such
 as "agents" names nothing. On git its commit carries an
