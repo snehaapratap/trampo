@@ -90,9 +90,9 @@ Production writes are a separate gate.
 
 ## Gates
 
-A hook is a check against a confused assistant, not a wall. Each gated action also has a backstop outside the hook,
-named in `workspace.yaml`. If a hook refuses a command, never reword the command to get it through: do what the
-refusal says, or put it in "Needs you".
+A hook is a check against a confused assistant, not a wall. A failing gate check is skipped alone; later checks still
+run. Each gated action also has a backstop outside the hook, named in `workspace.yaml`. If a hook refuses a command,
+never reword the command to get it through: do what the refusal says, or put it in "Needs you".
 
 - An irreversible or outward action waits for an approver: draft, show, wait. The yes is their own typed message
   naming the subject, their bare yes through the ask-a-person slot, or a standing grant in `memory/shared/grants.md`.

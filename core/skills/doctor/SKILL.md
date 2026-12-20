@@ -7,7 +7,8 @@ description: Check a Trampo workspace's health and explain what to fix. Use for 
 
 Run `python3 -B "${CLAUDE_PLUGIN_ROOT}/core/scripts/doctor.py" .` in the workspace. It exits 1 on any failure. Read every
 line to the person in plain words; fix what is yours to fix and say what is theirs. The health check is a tool a
-person or a session runs. It is not a gate.
+person or a session runs. It is not a gate. A gate log row with `check` and `error` names a check that failed;
+only that check was skipped, and later checks still ran. Inspect that check without asking for the tool input.
 
 Its first line says `telemetry: off`, or `telemetry: on, sending to <endpoint>, last sent <week>`. Read it out. To see
 the next export, run `python3 -B "${CLAUDE_PLUGIN_ROOT}/core/scripts/telemetry.py" . preview`; when the person says to stop

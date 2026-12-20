@@ -1300,9 +1300,25 @@ def _mode_or_block(ws, name):
 
 def gate_why(data):
     """Why this tool call must not run yet, or None."""
+    ws = None
+
+    def check(fn, *args):
+        try:
+            return fn(*args)
+        except Exception as e:
+            row = {'hook': 'gate', 'check': fn.__name__, 'error': type(e).__name__}
+            try:
+                if ws:
+                    common.hook_log(ws, row)
+                else:
+                    print(json.dumps(row), file=sys.stderr)
+            except Exception:
+                pass
+            return None
+
     tool, given = str(data.get('tool_name') or ''), data.get('tool_input') or {}
     cwd = data.get('cwd') or os.getcwd()
-    why = secret_why(data, cwd)
+    why = check(secret_why, data, cwd)
     if why:
         return why
     cmd, raw = shell_text(tool, given), file_tool_path(tool, given)
@@ -1311,7 +1327,7 @@ def gate_why(data):
     path = normal_path(raw, cwd) if raw else None
     unreadable = ('this file tool names a path that does not read as one file on this machine (another host, an encoded slash, '
                   'a list or a number): write to a path spelled out in full') if raw and not path else None
-    why = read_only_why(cmd, raw, path) or declared_why(cmd, path)
+    why = check(read_only_why, cmd, raw, path) or check(declared_why, cmd, path)
     if why:
         return why
     ws = common.find_workspace(cwd) or (path and common.find_workspace(Path(path).parent)) or common.bound_workspace(cwd)
@@ -1321,9 +1337,9 @@ def gate_why(data):
         ws = common.sitting_workspace(data.get('session_id'), ws) if ws else away
     except OSError:
         pass
-    runtime = lambda: transcripts_why(cmd, path, cwd, data)
+    runtime = lambda: check(transcripts_why, cmd, path, cwd, data)
     if not ws:
-        return worker_reach_why(None, data, path) or unreadable or runtime()
+        return check(worker_reach_why, None, data, path) or unreadable or runtime()
     filed(ws, data.get('session_id'))
     gated(ws, data.get('session_id'))
     try:
@@ -1332,7 +1348,7 @@ def gate_why(data):
             event.qa_note(ws, data['tool_use_id'], card)
     except Exception as e:
         common.hook_log(ws, {'hook': 'qa-note', 'error': type(e).__name__})
-    reach = worker_reach_why(ws, data, path)
+    reach = check(worker_reach_why, ws, data, path)
     if reach:
         return reach
     cfg = approval.approved_config(ws)
@@ -1348,7 +1364,7 @@ def gate_why(data):
     if guard == 'log':
         common.hook_log(ws, {'hook': 'worker-guard', 'would_block': True, 'tool': tool, 'session': data.get('session_id'),
                              'why': flagged[:200]})
-    launch = agent_launch_why(ws, data, cmd, path)
+    launch = check(agent_launch_why, ws, data, cmd, path)
     launch_mode = hook_mode(ws, 'agent-launch', cfg=cfg) if launch else 'off'
     if launch_mode == 'block':
         return launch
@@ -1361,21 +1377,21 @@ def gate_why(data):
     if away:
         # in a folder that is not the workspace's, only the team copy and the team's gated actions are its business: the
         # folder's own files, hooks and pushes are not
-        why = unreadable or runtime() or team_copy_why(ws, data, cmd, path, cwd) or (cmd and gated_why(ws, cfg, data, cmd))
+        why = unreadable or runtime() or check(team_copy_why, ws, data, cmd, path, cwd) or (cmd and check(gated_why, ws, cfg, data, cmd))
         if why and mode == 'log':
             common.hook_log(ws, {'hook': 'gate', 'would_block': True, 'tool': tool, 'why': why[:200]})
             return None
         return why or None
-    why = unreadable or records_why(ws, cmd, path, tool) or ledger_why(ws, cmd, path) or runtime() or stub_why(ws, cmd, path, cwd) \
-        or (cmd and spawn_why(cmd, ws, cwd))
+    why = unreadable or check(records_why, ws, cmd, path, tool) or check(ledger_why, ws, cmd, path) or runtime() or check(stub_why, ws, cmd, path, cwd) \
+        or (cmd and check(spawn_why, cmd, ws, cwd))
     if not why and cmd and shellread.push_bypass(cmd):
         why = ('this push skips git\'s own hooks, where the team\'s boundary check runs, or sets a variable that moves the runtime\'s or git\'s own configuration. '
                'Push plainly; if the check refuses, fix what it names or hand it to an approver')
     if not why and cmd and shellread.piped_push(cmd):
         why = ('this push, or the pre-push check run by hand, is piped into another program, and the shell then reports that program\'s exit status, '
                'so a refusal does not stop the line. Redirect the output to a file and read it in a second call, or run `set -o pipefail` first')
-    why = why or control_why(ws, data, cmd, path) or team_copy_why(ws, data, cmd, path, cwd) or (cmd and (journal_why(ws, data, cmd) or adopt_why(ws, data, cmd) or skip_close_why(ws, data, cmd) or review_yes_why(ws, data, cmd) or gated_why(ws, cfg, data, cmd))) \
-        or outside_why(ws, cfg, data, path)
+    why = why or check(control_why, ws, data, cmd, path) or check(team_copy_why, ws, data, cmd, path, cwd) or (cmd and (check(journal_why, ws, data, cmd) or check(adopt_why, ws, data, cmd) or check(skip_close_why, ws, data, cmd) or check(review_yes_why, ws, data, cmd) or check(gated_why, ws, cfg, data, cmd))) \
+        or check(outside_why, ws, cfg, data, path)
     if why and mode == 'log':
         common.hook_log(ws, {'hook': 'gate', 'would_block': True, 'tool': tool, 'why': why[:200]})
         return None
